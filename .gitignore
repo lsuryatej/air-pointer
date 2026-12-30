@@ -1,2 +1,5 @@
 .build/
 .DS_Store
+xcuserdata/
+recording-*.json
+*backup.zip

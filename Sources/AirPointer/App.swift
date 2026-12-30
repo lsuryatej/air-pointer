@@ -20,7 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !Preferences.isSetUp { openSetup() }
     }
 
-    func applicationWillTerminate(_: Notification) { controller.turnOff() }
+    func applicationWillTerminate(_: Notification) {
+        controller.turnOff()
+        controller.watch.stop()
+    }
 
     private func showState() {
         let on = controller.state != .off
@@ -40,11 +43,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let symbol { i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
             if let on { i.state = on ? .on : .off }
         }
-        add(controller.state == .off ? "Turn On" : "Turn Off", "power", #selector(toggle), key: "p")
+        add(controller.isCameraOn ? "Turn Off" : "Turn On", "power", #selector(toggle), key: "p")
         menu.items.last?.keyEquivalentModifierMask = [.control, .option]
         menu.addItem(.separator())
         add("Snap to Buttons", nil, #selector(toggleSnap), on: Preferences.snaps)
         add("Turn Off When No Hand Is Seen", nil, #selector(togglePatience), on: Preferences.turnsOffAlone)
+        menu.addItem(.separator())
+        add("Use Apple Watch as Remote", nil, #selector(toggleWatch), on: Preferences.usesWatch)
+        if Preferences.usesWatch {
+            let said = switch controller.watch.state {
+            case .off, .waiting: "Open Air Pointer on Your Watch"
+            case .blocked: "Bluetooth Is Off or Not Allowed"
+            case .connected: "Watch Connected"
+            }
+            add(said, nil, nil)
+            if WatchReceiver.isPaired { add("Forget This Watch", nil, #selector(forgetWatch)) }
+        }
         menu.addItem(.separator())
         let speeds = menu.addItem(withTitle: "Pointer Speed", action: nil, keyEquivalent: "")
         speeds.submenu = NSMenu()
@@ -61,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func toggle() {
-        if controller.state != .off {
+        if controller.isCameraOn {
             controller.turnOff()
             // Setup would only turn the camera on again.
             window?.close()
@@ -87,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc private func toggleSnap() { Preferences.snaps.toggle() }
     @objc private func togglePatience() { Preferences.turnsOffAlone.toggle() }
+    @objc private func toggleWatch() { controller.useWatch(!Preferences.usesWatch) }
+    @objc private func forgetWatch() {
+        controller.useWatch(false)
+        controller.watch.forget()
+        controller.useWatch(true)
+    }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func about() {
         NSApp.activate()
@@ -157,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // No camera behind a window that is hidden or covered.
         guard window?.occlusionState.contains(.visible) == true else { return controller.turnOff() }
         // The camera light only comes on once a step needs it.
-        guard model.step != .welcome, controller.state == .off, model.canUseCamera else { return }
+        guard model.step != .welcome, !controller.isCameraOn, model.canUseCamera else { return }
         do {
             try controller.turnOn()
             model.problem = nil

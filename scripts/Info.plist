@@ -13,6 +13,7 @@
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSCameraUsageDescription</key><string>Air Pointer finds your hand in the camera picture so you can move the pointer with it. The picture is never saved or sent.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Air Pointer uses Bluetooth to hear from your Apple Watch when you use it as a remote.</string>
 	<key>NSCameraReactionEffectGesturesEnabledDefault</key><false/>
 </dict>
 </plist>

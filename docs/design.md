@@ -1,6 +1,6 @@
 # How Air Pointer works, and why
 
-Written 31 December 2026, after a live test went badly and a one-minute recording of a
+Written 30 December 2026, after a live test went badly and a one-minute recording of a
 real hand showed why.
 
 ## What was wrong

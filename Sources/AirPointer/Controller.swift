@@ -1,0 +1,196 @@
+import AirPointerCore
+import AppKit
+import QuartzCore
+
+/// Ties the camera, the gestures and the pointer together.
+final class Controller: NSObject {
+    enum State { case off, waiting, steering, resting }
+
+    private(set) var state = State.off { didSet { if state != oldValue { onChange?() } } }
+    var onChange: (() -> Void)?
+    /// While set, frames go here and the Mac is left alone. Used by the setup window.
+    var listener: ((Hand?, Double) -> Void)?
+
+    private let camera = Camera()
+    private let controls = Controls()
+    private let mouse = Mouse()
+    private let overlay = Overlay()
+    private let notice = Notice()
+    private var gestures = Gestures()
+    private var magnet = Magnet()
+    private var goal = CGPoint.zero
+    private var screen = NSScreen.main ?? NSScreen.screens[0]
+    private var link: CADisplayLink?
+    private var monitors: [Any] = []
+    private var restUntil = 0.0
+    private var lastHand = 0.0
+    private var lastLook = 0.0
+    private var ticks = 0.0
+
+    static let rest = 1.0 // seconds to keep quiet after the trackpad or keyboard is used
+    static let patience = 60.0 // seconds without a hand before the camera goes off
+    static let pagePerScreen = 1.5 // how far a page scrolls for a move across the whole screen
+
+    override init() {
+        super.init()
+        camera.onHand = { [weak self] in self?.look($0, $1) }
+        // The camera never stays on behind a locked or sleeping screen.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(self, selector: #selector(away), name: name, object: nil)
+        }
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(away), name: .init("com.apple.screenIsLocked"), object: nil)
+    }
+
+    @objc private func away() { turnOff() }
+
+    func turnOn() throws {
+        guard state == .off else { return }
+        try camera.start()
+        gestures = Gestures(fit: Preferences.fit)
+        lastHand = CACurrentMediaTime()
+        state = .waiting
+        guard listener == nil else { return }
+        notice.say("Hold up an open hand", symbol: "hand.raised", for: nil)
+        watchForRealInput()
+    }
+
+    func turnOff(because reason: String? = nil) {
+        guard state != .off else { return }
+        perform(gestures.cancel())
+        camera.stop()
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        state = .off
+        if let reason { notice.say(reason, symbol: "video.slash") } else { notice.hide() }
+    }
+
+    private func look(_ hand: Hand?, _ t: Double) {
+        guard state != .off else { return }
+        if let listener { return listener(hand, t) }
+        if hand != nil { lastHand = t }
+        if Preferences.turnsOffAlone, t - lastHand > Self.patience { return turnOff(because: "Camera off. No hand for a minute.") }
+        guard t > restUntil else { return }
+        if state == .resting { state = .waiting }
+        perform(gestures.update(hand, at: t))
+    }
+
+    private func perform(_ actions: [Action]) {
+        for action in actions {
+            switch action {
+            case .appear:
+                notice.hide()
+                mouse.adopt()
+                goal = mouse.place
+                let at = NSEvent.mouseLocation
+                screen = NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) } ?? screen
+                overlay.show(on: screen)
+                magnet.reset()
+                state = .steering
+                animate(true)
+            case .move(let p):
+                goal = snapped(p)
+            case .press(let p, let clicks):
+                goal = snapped(p)
+                mouse.move(to: goal)
+                mouse.press(clicks: clicks)
+            case .drag(let p):
+                magnet.reset()
+                goal = onScreen(p)
+            case .release(_, _):
+                mouse.move(to: goal)
+                mouse.release()
+                lastLook = 0 // a click usually changes what is on screen
+            case .secondaryClick(let p):
+                goal = snapped(p)
+                mouse.move(to: goal)
+                mouse.secondaryClick()
+                lastLook = 0
+            case .scroll(let by):
+                magnet.reset()
+                let width = screen.frame.width * Self.pagePerScreen
+                mouse.scroll(x: by.x * width, y: by.y * screen.frame.height * Self.pagePerScreen)
+            case .vanish:
+                overlay.hide()
+                controls.forget()
+                animate(false)
+                if state == .steering { state = .waiting }
+            }
+        }
+    }
+
+    /// The screen's frame with its origin at the top left of the main screen.
+    private var area: CGRect {
+        let f = screen.frame
+        return CGRect(x: f.minX, y: NSScreen.screens[0].frame.maxY - f.maxY, width: f.width, height: f.height)
+    }
+
+    private func onScreen(_ p: Point) -> CGPoint {
+        CGPoint(x: area.minX + p.x * (area.width - 1), y: area.minY + p.y * (area.height - 1))
+    }
+
+    private func snapped(_ p: Point) -> CGPoint {
+        let q = onScreen(p)
+        guard Preferences.snaps else { return q }
+        let pulled = magnet.pull(Point(q.x, q.y), to: controls.targets)
+        return CGPoint(x: pulled.x, y: pulled.y)
+    }
+
+    // The camera gives 30 places a second. The screen shows more, so glide between them.
+    private func animate(_ on: Bool) {
+        link?.invalidate()
+        link = nil
+        guard on else { return }
+        ticks = CACurrentMediaTime()
+        link = screen.displayLink(target: self, selector: #selector(tick))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick() {
+        let now = CACurrentMediaTime()
+        let share = 1 - exp(-(now - ticks) / 0.028)
+        ticks = now
+        let dx = goal.x - mouse.place.x, dy = goal.y - mouse.place.y
+        // A press holds the pointer dead still until the hand clearly drags.
+        if abs(dx) + abs(dy) > 0.3 { mouse.move(to: CGPoint(x: mouse.place.x + dx * share, y: mouse.place.y + dy * share)) }
+        overlay.draw(place: mouse.place, target: magnet.caught.flatMap { $0.free ? nil : $0.box }, closeness: gestures.closeness, isHeld: gestures.held != nil, isVisible: gestures.isActive)
+        if Preferences.snaps, now - lastLook > 0.4 {
+            lastLook = now
+            controls.refresh(in: area)
+        }
+    }
+
+    // Touching the trackpad, mouse or keyboard always wins.
+    private func watchForRealInput() {
+        let kinds: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown, .leftMouseDragged]
+        let yield: (NSEvent) -> Void = { [weak self] e in
+            guard let self, state != .off, !mouse.isOwn(e) else { return }
+            restUntil = CACurrentMediaTime() + Self.rest
+            perform(gestures.cancel())
+            state = .resting
+        }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: kinds, handler: yield) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: kinds, handler: { yield($0); return $0 }) { monitors.append(m) }
+    }
+}
+
+enum Preferences {
+    private static let store = UserDefaults.standard
+
+    static var fit: Fit {
+        get { store.data(forKey: "fit").flatMap { try? JSONDecoder().decode(Fit.self, from: $0) } ?? Fit() }
+        set { store.set(try? JSONEncoder().encode(newValue), forKey: "fit") }
+    }
+    static var isSetUp: Bool {
+        get { store.bool(forKey: "isSetUp") }
+        set { store.set(newValue, forKey: "isSetUp") }
+    }
+    static var snaps: Bool {
+        get { store.object(forKey: "snaps") as? Bool ?? true }
+        set { store.set(newValue, forKey: "snaps") }
+    }
+    static var turnsOffAlone: Bool {
+        get { store.object(forKey: "turnsOffAlone") as? Bool ?? true }
+        set { store.set(newValue, forKey: "turnsOffAlone") }
+    }
+}

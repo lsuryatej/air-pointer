@@ -18,6 +18,7 @@ final class Controller: NSObject {
     private let notice = Notice()
     private var gestures = Gestures()
     private var magnet = Magnet()
+    private var scroller = Scroller()
     private var goal = CGPoint.zero
     private var screen = NSScreen.main ?? NSScreen.screens[0]
     private var link: CADisplayLink?
@@ -32,7 +33,6 @@ final class Controller: NSObject {
     }
     private var lastHand = 0.0
     private var lastLook = 0.0
-    private var isDragging = false
     private var ticks = 0.0
 
     static let rest = 1.0 // seconds to keep quiet after the trackpad or keyboard is used
@@ -96,6 +96,7 @@ final class Controller: NSObject {
         if state == .resting { state = .waiting }
         let steered = state == .steering
         if !gestures.isActive { startFromPointer() }
+        gestures.isCoasting = scroller.isCoasting
         perform(gestures.update(hand, at: t))
         // Nothing else on screen says the camera is still on.
         if steered, state == .waiting { notice.say("Hold up an open hand", symbol: "hand.raised", for: 4) }
@@ -112,29 +113,39 @@ final class Controller: NSObject {
                 animate(true)
             case .move(let p):
                 goal = snapped(p)
-            case .press(let p, let clicks):
+            case .click(let p, let clicks):
                 goal = snapped(p)
                 mouse.move(to: goal)
                 mouse.press(clicks: clicks)
-            case .drag(let p):
+                // Some apps miss a button that comes straight back up.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [mouse] in mouse.release() }
+                lastLook = 0 // a click usually changes what is on screen
+            case .grab(let p):
+                goal = snapped(p)
+                gestures.place = Point(goal.x, goal.y) // drag from where it is seen to be
                 magnet.reset()
+            case .press(let p):
                 goal = CGPoint(x: p.x, y: p.y)
-                isDragging = true
-            case .release(let p, _):
-                if isDragging { goal = CGPoint(x: p.x, y: p.y) }
-                isDragging = false
+                mouse.move(to: goal)
+                mouse.press(clicks: 1)
+            case .drag(let p):
+                goal = CGPoint(x: p.x, y: p.y)
+            case .release(let p):
+                goal = CGPoint(x: p.x, y: p.y)
                 mouse.move(to: goal)
                 mouse.release()
-                lastLook = 0 // a click usually changes what is on screen
+                lastLook = 0
             case .secondaryClick(let p):
                 goal = snapped(p)
                 mouse.move(to: goal)
                 mouse.secondaryClick()
                 lastLook = 0
-            case .scroll(let by):
-                magnet.reset()
-                mouse.scroll(x: by.x, y: by.y)
+            case .scroll(let by): scroller.follow(by)
+            case .endScroll(let speed): scroller.letGo(at: speed)
+            case .stopPage: scroller.stop().forEach(mouse.scroll)
             case .vanish:
+                mouse.release()
+                scroller.stop().forEach(mouse.scroll)
                 overlay.hide()
                 controls.forget()
                 animate(false)
@@ -179,12 +190,16 @@ final class Controller: NSObject {
     @objc private func tick() {
         if mouse.wasTaken() { return yield() }
         let now = CACurrentMediaTime()
-        let share = 1 - exp(-(now - ticks) / 0.028)
+        let dt = now - ticks
         ticks = now
+        // While a page moves, everything on it does too.
+        if !scroller.isIdle { lastLook = now }
+        scroller.tick(after: dt).forEach(mouse.scroll)
+        let share = 1 - exp(-dt / 0.022)
         let dx = goal.x - mouse.place.x, dy = goal.y - mouse.place.y
         // A press holds the pointer dead still until the hand clearly drags.
         if abs(dx) + abs(dy) > 0.3 { mouse.move(to: CGPoint(x: mouse.place.x + dx * share, y: mouse.place.y + dy * share)) }
-        overlay.draw(place: mouse.place, target: magnet.caught.flatMap { $0.free ? nil : $0.box }, closeness: gestures.closeness, isHeld: gestures.held != nil, isVisible: gestures.isActive)
+        overlay.draw(place: mouse.place, target: magnet.caught.flatMap { $0.free ? nil : $0.box }, closeness: gestures.closeness, touch: gestures.touch, patience: gestures.patience, isSideways: gestures.isSideways, isVisible: gestures.isActive)
         if Preferences.snaps, now - lastLook > 0.4 {
             lastLook = now
             controls.refresh(in: area)
@@ -212,18 +227,19 @@ final class Controller: NSObject {
 enum Preferences {
     private static let store = UserDefaults.standard
 
-    static var fit: Fit { Fit(pinch: pinch, speed: speed) }
-    static var pinch: Double {
-        get { store.object(forKey: "pinch") as? Double ?? Fit().pinch }
-        set { store.set(newValue, forKey: "pinch") }
+    static var fit: Fit { Fit(reach: reach, speed: speed) }
+    static var reach: Point {
+        get { (store.array(forKey: "reach") as? [Double]).flatMap { $0.count == 2 ? Point($0[0], $0[1]) : nil } ?? Fit.usualReach }
+        set { store.set([newValue.x, newValue.y], forKey: "reach") }
     }
     static var speed: Double {
         get { store.object(forKey: "speed") as? Double ?? 1 }
         set { store.set(newValue, forKey: "speed") }
     }
     static var isSetUp: Bool {
-        get { store.bool(forKey: "isSetUp") }
-        set { store.set(newValue, forKey: "isSetUp") }
+        // The gestures changed in 0.2, so anyone who learned the old ones is shown the new.
+        get { store.integer(forKey: "setUp") >= 2 }
+        set { store.set(newValue ? 2 : 0, forKey: "setUp") }
     }
     static var snaps: Bool {
         get { store.object(forKey: "snaps") as? Bool ?? true }

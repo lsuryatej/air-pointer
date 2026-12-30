@@ -1,3 +1,4 @@
+import AirPointerCore
 import AppKit
 
 /// Moves the real pointer and presses its buttons.
@@ -63,18 +64,34 @@ final class Mouse {
     }
 
     private var owed = CGPoint.zero
-    func scroll(x: Double, y: Double) {
+    func scroll(_ step: Scroller.Step) {
         // Scrolling goes in whole points, so keep what is left over for next time.
-        owed.x += x
-        owed.y += y
-        let whole = (x: owed.x.rounded(.towardZero), y: owed.y.rounded(.towardZero))
-        guard whole.x != 0 || whole.y != 0 else { return }
+        if step.phase == .began { owed = .zero }
+        owed.x += step.by.x
+        owed.y += step.by.y
+        let whole = CGPoint(x: owed.x.rounded(.towardZero), y: owed.y.rounded(.towardZero))
+        guard whole != .zero || (step.phase != .moved && step.phase != .coasted) else { return }
         owed.x -= whole.x
         owed.y -= whole.y
-        let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(whole.y), wheel2: Int32(whole.x), wheel3: 0)
-        e?.setIntegerValueField(.eventSourceUserData, value: Self.mark)
-        e?.post(tap: .cghidEventTap)
+        Self.scrollEvent(whole, step.phase, source)?.post(tap: .cghidEventTap)
         scrolled = CACurrentMediaTime()
+    }
+
+    /// Says where in a swipe it is, as a trackpad does, so pages bounce and stop the same way.
+    static func scrollEvent(_ by: CGPoint, _ phase: Scroller.Phase, _ source: CGEventSource?) -> CGEvent? {
+        let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(by.y), wheel2: Int32(by.x), wheel3: 0)
+        e?.setIntegerValueField(.eventSourceUserData, value: mark)
+        let (swipe, coast): (Int64, Int64) = switch phase {
+        case .began: (1, 0)
+        case .moved: (2, 0)
+        case .ended: (4, 0)
+        case .coastBegan: (0, 1)
+        case .coasted: (0, 2)
+        case .coastEnded: (0, 3)
+        }
+        e?.setIntegerValueField(.scrollWheelEventScrollPhase, value: swipe)
+        e?.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
+        return e
     }
 
     private func post(_ type: CGEventType, _ button: CGMouseButton = .left) {

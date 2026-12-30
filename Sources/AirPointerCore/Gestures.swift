@@ -1,256 +1,301 @@
 import Foundation
 
-/// What suits one person. Setup learns the pinch, the menu sets the speed.
+/// What suits one person. Setup learns the reach, the menu sets the speed.
 public struct Fit: Equatable, Sendable {
-    public static let tightest = 0.28 // a stricter pinch than this is too easily missed
-    /// Thumb to fingertip, in hand sizes, when pinched.
-    public var pinch: Double
+    /// How far the hand goes to cross the screen, in hand sizes: across, and up and down.
+    public static let usualReach = Point(2.3, 1.4)
+    public var reach: Point
     /// How far the pointer goes for the same movement. 1 is normal.
     public var speed: Double
-    public init(pinch: Double = Fit.tightest, speed: Double = 1) { (self.pinch, self.speed) = (pinch, speed) }
+    public init(reach: Point = Fit.usualReach, speed: Double = 1) { (self.reach, self.speed) = (reach, speed) }
 }
 
 /// What the hand asks the Mac to do. Places are in screen points.
 public enum Action: Equatable, Sendable {
     case appear
     case move(Point)
-    case press(Point, clicks: Int)
+    case click(Point, clicks: Int)
+    /// Held still long enough to pick something up.
+    case grab(Point)
+    /// The button goes down once a grabbing hand moves.
+    case press(Point)
     case drag(Point)
-    case release(Point, clicks: Int)
+    case release(Point)
     case secondaryClick(Point)
     case scroll(Point)
+    /// How fast the page was going, in points a second.
+    case endScroll(Point)
+    /// A touch stops a page that is still moving.
+    case stopPage
     case vanish
 }
 
-/// An open hand moves the pointer the way a finger does on a trackpad: slowly for
-/// fine work, quickly to cross the screen, and closing the hand lifts it off.
-/// Pinch to click; pinch and move to drag; pinch with the middle finger and move
-/// to scroll, or tap it to secondary click.
+/// A pinch is a finger on glass. An open hand moves the pointer. Pinch and let go to
+/// click, pinch and move to scroll. Hold a pinch still for a moment to pick something up:
+/// move to drag it, or let go for a secondary click.
 ///
-/// Movement is measured in hand sizes, so it feels the same near the camera and
-/// further away, and there is no edge of the picture to run into.
+/// It does not matter which finger meets the thumb, because a camera cannot tell. And
+/// nothing is sent until it is certain what a pinch is.
+///
+/// Movement is measured in hand sizes, so it feels the same near the camera and further away.
 public struct Gestures: Sendable {
-    public enum Finger: Sendable { case index, middle }
+    public enum Touch: Equatable, Sendable { case none, touching, scrolling, holding, dragging }
 
-    public var fit: Fit
-    /// The screen, and where the pointer is on it. Set both before a hand appears.
-    public var area: Box
+    /// Set before a hand appears.
+    public var fit: Fit { didSet { if fit != oldValue { steering = Steering(fit: fit, area: area) } } }
+    public var area: Box { didSet { if area != oldValue { steering = Steering(fit: fit, area: area) } } }
     public var place: Point
+    /// Whether the page is still moving. A pinch then stops it instead of clicking.
+    public var isCoasting = false
     /// 0 when open, 1 when pinched. For drawing.
     public private(set) var closeness = 0.0
-    public private(set) var held: Finger?
+    public private(set) var touch = Touch.none
+    /// How much of the wait for picking up is over, from 0 to 1. For drawing.
+    public private(set) var patience = 0.0
     public private(set) var isActive = false
+    public var isSideways: Bool { along?.x == 1 }
     /// Slow enough to be choosing something, rather than passing over it.
-    public private(set) var isChoosing = false
+    public var isChoosing: Bool { steering.speed < 0.9 }
 
+    static let pinch = 0.3 // thumb to fingertip when touching, in hand sizes; recorded pinches stay under 0.2
     static let settle = 0.3 // seconds an open hand must be seen before it steers
     static let grace = 0.3 // seconds the hand may vanish without letting go
-    static let heldGrace = 0.8 // and while pinching, when fingers hide each other
-    static let slack = 0.16 // hand sizes a pinched hand may wander before it drags
+    static let heldGrace = 0.6 // and while pinching, when fingers hide each other
     static let smallest = 0.045 // frame widths; smaller hands belong to someone further away
-    static let doubleClick = 0.6
-    static let glide = 0.32 // seconds for a flicked page to lose most of its speed
-    static let page = 1100.0 // points a page scrolls for one hand size
+    static let jump = 25.0 // hand sizes a second; faster than that is another hand
+    static let bump = 0.1 // seconds after touching for which the pinch still tugs at the hand
+    static let slack = 0.2 // hand sizes a touching thumb may wander before it scrolls; recorded taps stay under 0.15
+    public static let hold = 0.7 // seconds to pick something up; recorded clicks take up to 0.53
+    static let doubleClick = 0.5 // seconds from letting go to the next pinch
+    static let page = 950.0 // points a page scrolls for one hand size
 
-    /// Points on screen for one hand size of movement, at a speed in hand sizes a second.
-    /// Slow is finer than a trackpad. Fast crosses a screen with a flick of the wrist.
-    public static func gain(_ speed: Double) -> Double {
-        let s = max(0, min(1, (speed - 0.5) / 3))
-        return 230 + (1500 - 230) * s * s * (3 - 2 * s)
-    }
-
-    private struct Moment { var t: Double, place: Point, gap: Double }
-    private var filter = OneEuro(steadiness: 1.3, eagerness: 2.2)
+    private struct Moment { var t: Double, place: Point, gap: Double, hand: Point }
+    private var steering: Steering
     private var sizes: [(t: Double, size: Double)] = []
     private var trail: [Moment] = []
-    private var drags: [(t: Double, place: Point)] = []
-    private var last: Point? // the steadied hand, in hand sizes
-    private var rest = Point.zero // the hand has to leave this spot to move anything
-    private var speed = 0.0
-    private var lastGap = 1.0
-    private var arrived: Double?
+    private var last: Hand?
+    /// How far each has come, in hand sizes. The knuckles hardly move when fingers pinch, so
+    /// they point. The thumb is what touches, and goes twice as far when the wrist bends, so
+    /// it scrolls.
+    private var knuckles = Point.zero, thumb = Point.zero
+    private var pace = 0.0 // of the knuckles, in hand sizes a second
+    private var wasQuick = false // the hand was on its way somewhere when it pinched
     private var seen = 0.0
-    private var start = Point.zero // where the hand was when it pinched
-    private var moved = false
+    private var arrived: Double?
+    private var began = 0.0 // when this pinch started
+    private var start = Point.zero, held = Point.zero // and where thumb and knuckles were
+    private var first = Point.zero // the thumb at the very start, before any allowance
+    private var isSettled = false
+    private var least = 1.0
+    private var along: Point? // the one direction this scroll goes
+    private var stopped = false // this pinch only stopped the page
+    private var opening = 0, folded = 0
+    private var quietUntil = 0.0
     private var clicks = 0
     private var lastClick = (t: -10.0, place: Point.zero)
-    private var momentum = Point.zero
-    private var lastTick = 0.0
-    private var opening = 0
 
-    public init(fit: Fit = Fit(), area: Box = Box(x: 0, y: 0, width: 1512, height: 982)) {
+    public init(fit: Fit = Fit(), area: Box = Box(x: 0, y: 0, width: 1512, height: 982), feel: Steering.Feel = .init()) {
         (self.fit, self.area) = (fit, area)
+        steering = Steering(fit: fit, area: area, feel: feel)
         place = area.middle
     }
 
     public mutating func update(_ hand: Hand?, at t: Double) -> [Action] {
-        defer { lastTick = t }
-        var actions = coast(t)
-        guard let hand, hand.size > Self.smallest else {
-            if isActive || arrived != nil, t - seen > (held == nil ? Self.grace : Self.heldGrace) { actions += leave() }
-            return actions
+        guard let hand, hand.size > Self.smallest, !isAnother(hand, at: t) else {
+            let limit = touch == .none ? Self.grace : Self.heldGrace
+            return t - seen > limit && (isActive || arrived != nil) ? leave() : []
         }
-        let dt = max(t - seen, 0.001)
-        seen = t
+        let before = last
+        let dt = t - seen
+        (seen, last) = (t, hand)
         sizes.append((t, hand.size))
         sizes.removeAll { t - $0.t > 3 }
         // A hand that tips forward seems to shrink, so measure by how it usually looks.
         let size = sizes.map(\.size).sorted()[Int(Double(sizes.count) * 0.85)]
-        let index = apart(hand.points[4], hand.points[8]) / size
-        let middle = apart(hand.points[4], hand.points[12]) / size
-        // In a pinch with the first finger the middle one stays well away: 0.9 in the
-        // recordings. The other way round, the first finger often comes along.
-        let nearest = middle < 0.5 ? Finger.middle : .index
-        let on = max(fit.pinch, Fit.tightest), off = on * 1.7
-        let gap = held == .index ? index : held == .middle ? min(index, middle) : nearest == .middle ? middle : index
+        // Added up from step to step: dividing where it is would shove it whenever the size changes.
+        if let before {
+            var by = (hand.anchor - before.anchor) / size
+            if dt > 0.08, apart(by, .zero) > 0.5 {
+                // Back from out of sight somewhere else, or another hand: carry on from there.
+                by = .zero
+            } else {
+                thumb += (hand.points[4] - before.points[4]) / size
+            }
+            knuckles += by
+            pace += (apart(by, .zero) / max(dt, 0.01) - pace) * 0.5
+        }
+        let gap = min(apart(hand.points[4], hand.points[8]), apart(hand.points[4], hand.points[12])) / ((size + hand.size) / 2)
+        let on = Self.pinch
 
         if !isActive {
             // Hands on the keyboard and passing hands are not asking for the pointer.
-            guard hand.isRaised, hand.openFingers >= 3, gap > on * 1.5 else {
+            guard hand.isRaised, hand.openFingers >= 3, gap > on * 1.4 else {
                 arrived = nil
-                return actions
+                return []
             }
             guard let since = arrived else {
                 arrived = t
-                return actions
+                return []
             }
-            guard t - since >= Self.settle else { return actions }
+            guard t - since >= Self.settle else { return [] }
             isActive = true
-            settle(on: hand, size, t)
-            return actions + [.appear, .move(place)]
+            trail = []
+            steering.settle(knuckles, at: t)
+            return [.appear, .move(place)]
         }
 
-        let by = travel(hand, size, t, dt, isClosing: held == nil && gap < on * 2.2 && gap < lastGap - 0.02)
-        lastGap = gap
-        trail.append(Moment(t: t, place: place, gap: gap))
-        trail.removeAll { t - $0.t > 0.5 }
-        closeness = max(0, min(1, (off * 1.5 - gap) / (off * 1.5 - on)))
-
-        guard let finger = held else {
-            // A closed hand is lifted off, so it can go back to where it is comfortable.
-            if hand.isCurled(pinching: nearest) {
-                settle(on: hand, size, t)
-                return actions
-            }
-            if gap < on { return actions + close(nearest, hand, size, t) }
-            place = kept(place + by)
-            actions.append(.move(place))
-            return actions
+        closeness = max(0, min(1, (on * 2.4 - gap) / (on * 1.4)))
+        defer {
+            trail.append(Moment(t: t, place: place, gap: gap, hand: thumb))
+            trail.removeAll { t - $0.t > 0.5 }
         }
+        guard touch == .none else { return pinched(hand, gap, on, t) }
 
-        // Fast moves can look open for a single frame, so wait for a second one.
-        opening = gap > off ? opening + 1 : 0
-        if opening >= 2 { return actions + open(t) }
-
-        if !moved {
-            moved = apart(hand.anchor / size, start) > Self.slack
-            return actions
+        // A fist, or a hand being put down, lets go of the pointer.
+        folded = hand.isFist || !hand.isUpright || gap < on && hand.isClosing ? folded + 1 : 0
+        if folded >= 2 || t < quietUntil {
+            steering.settle(knuckles, at: t)
+            return []
         }
-        switch finger {
-        case .index:
-            place = kept(place + by)
-            actions.append(.drag(place))
-            drags.append((t, place))
-            drags.removeAll { t - $0.t > 0.3 }
-        case .middle:
-            // Even throughout, unlike the pointer, so the page follows the hand.
-            let step = by / Self.gain(speed) / fit.speed * Self.page
-            momentum = momentum * 0.6 + step / dt * 0.4
-            if step != .zero { actions.append(.scroll(step)) }
+        if gap < on, folded == 0 {
+            touch = .touching
+            (began, start, isSettled, least, opening, along, patience) = (t, thumb, false, gap, 0, nil, 0)
+            (held, first) = (knuckles, thumb)
+            (stopped, wasQuick) = (isCoasting, pace > 1.8)
+            place = aimed(t)
+            return stopped ? [.stopPage] : [.move(place)]
         }
-        return actions
-    }
-
-    private func kept(_ p: Point) -> Point { Point(max(area.x, min(area.x + area.width - 1, p.x)), max(area.y, min(area.y + area.height - 1, p.y))) }
-
-    /// How far this frame's movement takes the pointer.
-    private mutating func travel(_ hand: Hand, _ size: Double, _ t: Double, _ dt: Double, isClosing: Bool) -> Point {
-        let now = filter.update(hand.anchor / size, at: t)
-        defer { last = now }
-        guard let last else { return .zero }
-        speed += (apart(now, last) / dt - speed) * 0.5
-        isChoosing = speed < 0.9
         // Closing fingers tug at the knuckles, which should not move what is about to be clicked.
-        guard !isClosing else {
-            rest = now
-            return .zero
+        if let before = trail.last, gap < on * 2.4, gap < before.gap - 0.03 {
+            steering.settle(knuckles, at: t)
+            return []
         }
-        // A hand is never quite still, so a tiny circle around where it rests moves nothing.
-        let pull = now - rest, far = apart(now, rest)
-        let play = 0.018 * max(0, 1 - speed / 1.5)
-        guard far > play else { return .zero }
-        let step = pull * ((far - play) / far)
-        rest += step
-        return step * Self.gain(speed) * fit.speed
+        place = steering.move(knuckles, from: place, at: t)
+        return [.move(place)]
     }
 
-    /// Starts measuring from here, without moving anything.
-    private mutating func settle(on hand: Hand, _ size: Double, _ t: Double) {
-        filter.reset()
-        last = filter.update(hand.anchor / size, at: t)
-        rest = last!
-        speed = 0
-        trail = []
-    }
+    private mutating func pinched(_ hand: Hand, _ gap: Double, _ on: Double, _ t: Double) -> [Action] {
+        least = min(least, gap)
+        // A quick hand is a blur in which fingers seem to part, so be surer before dropping something.
+        opening = gap > on * 1.75 || gap > on * 1.25 && gap > least + 0.25 ? opening + 1 : 0
+        if opening >= (pace < 1.8 || touch == .touching ? 2 : touch == .dragging ? 4 : 3) { return open(t) }
+        if opening > 0 { return [] }
+        // Put down while pinching, or closing into a fist. Something being dragged is kept.
+        folded = !hand.isUpright || hand.isClosing && touch != .dragging ? folded + 1 : 0
+        if folded >= (touch == .touching || touch == .holding ? 2 : 3) {
+            patience = 0
+            defer { touch = .none }
+            return touch == .dragging ? [.release(place)] : touch == .scrolling ? [.endScroll(.zero)] : []
+        }
 
-    private mutating func close(_ finger: Finger, _ hand: Hand, _ size: Double, _ t: Double) -> [Action] {
-        held = finger
-        start = hand.anchor / size
-        moved = false
-        opening = 0
-        drags = []
-        momentum = .zero
-        // Click where the hand pointed before the fingers began to close.
-        if let steady = trail.last(where: { $0.gap > 0.55 && t - $0.t < 0.3 }), apart(steady.place, place) < 60 { place = steady.place }
-        guard finger == .index else { return [.move(place)] }
-        let again = t - lastClick.t < Self.doubleClick && apart(place, lastClick.place) < 40
-        if again { place = lastClick.place }
-        clicks = again ? min(clicks + 1, 3) : 1
-        lastClick = (t, place)
-        return [.move(place), .press(place, clicks: clicks)]
+        // Fingers still pressing together move the hand a little. That is not a swipe.
+        if !isSettled, t - began >= Self.bump {
+            isSettled = true
+            if apart(thumb, start) < 0.2 { (start, held) = (thumb, knuckles) }
+        }
+        switch touch {
+        case .touching:
+            let by = thumb - start
+            // Fingers that begin to open move the thumb, too.
+            if gap < least + 0.12, apart(by, .zero) > (isSettled ? Self.slack : 0.35) {
+                touch = .scrolling
+                patience = 0
+                // One way only, or a page wanders sideways while it is read.
+                along = abs(by.x) > abs(by.y) * 1.3 ? Point(1, 0) : Point(0, 1)
+                start = thumb
+                return [.scroll(.zero)]
+            }
+            patience = max(0, min(1, (t - began - 0.25) / (Self.hold - 0.25)))
+            guard t - began >= Self.hold else { return [] }
+            touch = .holding
+            (start, held) = (thumb, knuckles)
+            return [.grab(place)]
+        case .scrolling:
+            let by = (thumb - start) * along!
+            start = thumb
+            // Fingers that begin to open pull the thumb back.
+            guard gap < least + 0.12 else { return [] }
+            return [.scroll(by * Self.page)]
+        case .holding:
+            guard apart(knuckles, held) > 0.11 || apart(thumb, start) > Self.slack else { return [] }
+            touch = .dragging
+            steering.settle(knuckles, at: t)
+            return [.press(place)]
+        case .dragging:
+            place = steering.move(knuckles, from: place, at: t)
+            return [.drag(place)]
+        case .none: return []
+        }
     }
 
     private mutating func open(_ t: Double) -> [Action] {
-        defer { held = nil }
-        opening = 0
-        switch held {
-        case .index:
+        defer {
+            touch = .none
+            (patience, opening) = (0, 0)
+            // Fingers that open tug as well, and a second click has to land on the first.
+            quietUntil = t + 0.12
+        }
+        switch touch {
+        case .touching:
+            // A flick can be over before it counted as scrolling.
+            let speed = flicked, far = apart(thumb, first)
+            if apart(speed, .zero) > 2.2, far > 0.35, t - began < 0.45 {
+                let way = abs(speed.x) > abs(speed.y) * 1.3 ? Point(1, 0) : Point(0, 1)
+                return [.scroll(speed * way * 0.03 * Self.page), .endScroll(speed * way * Self.page)]
+            }
+            // Not for a single frame, nor in passing, nor to stop a moving page.
+            guard t - began > 0.09, !stopped, !wasQuick, apart(knuckles, held) < 0.2 else { return [] }
+            let again = began - lastClick.t < Self.doubleClick && apart(place, lastClick.place) < 45
+            if again { place = lastClick.place }
+            clicks = again ? min(clicks + 1, 3) : 1
+            lastClick = (t, place)
+            return [.click(place, clicks: clicks)]
+        case .holding: return [.secondaryClick(place)]
+        case .dragging:
             // Let go where the hand was before the fingers began to open.
-            if moved, let before = drags.last(where: { t - $0.t > 0.09 }) { place = before.place }
-            return [.release(place, clicks: clicks)]
-        case .middle where !moved: return [.secondaryClick(place)]
-        default:
-            if apart(momentum, .zero) < 250 { momentum = .zero }
-            return []
+            if let before = trail.last(where: { t - $0.t > 0.12 }) { place = before.place }
+            return [.release(place)]
+        case .scrolling:
+            return [.endScroll(flicked * along! * Self.page)]
+        case .none: return []
         }
     }
 
+    /// How fast the thumb was going before the fingers opened, in hand sizes a second.
+    private var flicked: Point {
+        let moving = trail.filter { $0.gap < least + 0.12 && $0.t >= began }.suffix(5)
+        guard moving.count > 2 else { return .zero }
+        // The one in the middle, because a fingertip that comes back into view jumps.
+        let steps = zip(moving, moving.dropFirst()).map { ($1.hand - $0.hand) / max($1.t - $0.t, 0.01) }
+        func middle(_ v: [Double]) -> Double { let s = v.sorted(); return (s[(s.count - 1) / 2] + s[s.count / 2]) / 2 }
+        return Point(middle(steps.map(\.x)), middle(steps.map(\.y)))
+    }
+
+    /// Where the hand pointed before the fingers began to close.
+    private func aimed(_ t: Double) -> Point {
+        let gaps = trail.map(\.gap).sorted()
+        guard let usual = gaps.isEmpty ? nil : gaps[gaps.count * 3 / 4],
+              let steady = trail.last(where: { $0.gap > usual * 0.8 && t - $0.t < 0.3 }) else { return place }
+        return steady.place
+    }
+
+    private func isAnother(_ hand: Hand, at t: Double) -> Bool {
+        guard let last, isActive, t - seen < Self.grace else { return false }
+        return apart(hand.anchor, last.anchor) / last.size > max(0.5, Self.jump * (t - seen))
+    }
+
     private mutating func leave() -> [Action] {
-        let wasActive = isActive
-        let holding = held == .index
+        let was = (isActive, touch)
         isActive = false
-        held = nil
-        arrived = nil
-        closeness = 0
+        touch = .none
+        (arrived, last) = (nil, nil)
+        (closeness, patience, folded, opening) = (0, 0, 0, 0)
         sizes = []
         trail = []
-        guard wasActive else { return [] }
-        return (holding ? [.release(place, clicks: clicks)] : []) + [.vanish]
+        guard was.0 else { return [] }
+        return (was.1 == .dragging ? [.release(place)] : was.1 == .scrolling ? [.endScroll(.zero)] : []) + [.vanish]
     }
 
     /// Stops everything at once, for instance when the trackpad is touched.
-    public mutating func cancel() -> [Action] {
-        momentum = .zero
-        return leave()
-    }
-
-    // The page keeps moving after it is let go, and slows down.
-    private mutating func coast(_ t: Double) -> [Action] {
-        guard held == nil, momentum != .zero, t > lastTick else { return [] }
-        let dt = min(t - lastTick, 0.1)
-        let step = momentum * dt
-        momentum *= exp(-dt / Self.glide)
-        if apart(momentum, .zero) < 40 { momentum = .zero }
-        return [.scroll(step)]
-    }
+    public mutating func cancel() -> [Action] { leave() }
 }

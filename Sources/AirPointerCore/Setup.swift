@@ -1,26 +1,37 @@
 import Foundation
 
-/// Learns how one person pinches.
-public struct Learner: Sendable {
-    public private(set) var pinches: [Double] = []
-    private var isClosed = false
-    private var least = 1.0
+/// Learns how far a hand comfortably goes, wherever the elbow is.
+public struct Reach: Sendable {
+    private var places: [Point] = []
+    private var size = 0.0
 
     public init() {}
 
-    /// Returns true each time a full pinch has been made.
-    public mutating func pinch(_ hand: Hand) -> Bool {
-        let gap = apart(hand.points[4], hand.points[8]) / hand.size
-        if gap < 0.36 { isClosed = true }
-        if isClosed { least = min(least, gap) }
-        guard isClosed, gap > 0.55 else { return false }
-        pinches.append(least)
-        (isClosed, least) = (false, 1)
-        return true
+    public mutating func see(_ hand: Hand) {
+        size = size == 0 ? hand.size : size + (hand.size - size) * 0.05
+        places.append(hand.anchor / max(size, 0.01))
     }
 
-    /// Looser than their own pinch, because the camera rarely sees the tightest moment.
-    public var pinch: Double { max(Fit.tightest, min(0.36, (pinches.max() ?? 0) * 1.5)) }
+    private var span: Point {
+        guard places.count > 10 else { return .zero }
+        func range(_ v: [Double]) -> Double {
+            let s = v.sorted()
+            return s[Int(Double(s.count - 1) * 0.96)] - s[Int(Double(s.count - 1) * 0.04)]
+        }
+        return Point(range(places.map(\.x)), range(places.map(\.y)))
+    }
+
+    /// From 0 to 1: how much has been shown so far.
+    public var share: Double {
+        let s = span
+        return min(1, Double(places.count) / 120, s.x / 1.3, s.y / 0.6)
+    }
+
+    /// Within what still points well. The edges are reached without stretching.
+    public var reach: Point {
+        let s = span * 0.92
+        return Point(max(1.7, min(3.2, s.x)), max(1.0, min(2.1, s.y)))
+    }
 }
 
 /// Keeps a hand whole while fingers hide each other. In a pinch the camera loses
@@ -57,12 +68,18 @@ public struct Follower: Sendable {
                 }
             }
         }
-        // Once they have met they stay there, and do not pass through each other.
+        // Once they have met they stay together, and do not pass through each other.
         if let recent {
+            let shift = steady.map { points[$0] - recent.points[$0] }.reduce(.zero, +) / Double(steady.count)
             for tip in [8, 12] where !isSeen(tip) || !isSeen(4) {
-                guard apart(all[4], all[tip]) > apart(recent.points[4], recent.points[tip]) else { continue }
-                let shift = steady.map { points[$0] - recent.points[$0] }.reduce(.zero, +) / Double(steady.count)
-                for i in [4, tip] where !isSeen(i) && t - known[i] < Self.memory { (all[i], drift[i]) = (recent.points[i] + shift, .zero) }
+                let gap = apart(recent.points[4], recent.points[tip])
+                guard apart(all[4], all[tip]) > gap else { continue }
+                for (i, other) in [(4, tip), (tip, 4)] where !isSeen(i) && t - known[i] < Self.memory {
+                    // Hidden behind a partner that can be seen, it goes where that goes.
+                    let isPinched = gap < 0.45 * recent.size && isSeen(other)
+                    all[i] = isPinched ? all[other] + recent.points[i] - recent.points[other] : recent.points[i] + shift
+                    drift[i] = .zero
+                }
             }
         }
         for i in 0..<21 where isSeen(i) { known[i] = t }

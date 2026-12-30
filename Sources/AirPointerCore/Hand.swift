@@ -26,13 +26,22 @@ public struct Hand: Sendable {
         max(apart(points[0], points[9]), 1.4 * apart(points[5], points[17]))
     }
 
-    /// A fist, or a hand curling up as it is put down. In a pinch the other fingers
-    /// stay out: recorded ones reach 1.18 or more here, and most
-    /// fists under 1.
-    func isCurled(pinching finger: Gestures.Finger) -> Bool {
-        let others = finger == .index ? [(10, 12), (14, 16), (18, 20)] : [(6, 8), (14, 16), (18, 20)]
-        return others.filter { joint, tip in apart(points[tip], points[0]) > apart(points[joint], points[0]) * 1.1 }.count < 2
+    /// Every finger folded in. A pinch leaves at least the last two out, and a relaxed hand
+    /// that points at the camera only looks shorter.
+    var isFist: Bool {
+        [(6, 8), (10, 12), (14, 16), (18, 20)].allSatisfy { joint, tip in
+            apart(points[tip], points[0]) < apart(points[joint], points[0]) * 1.02
+        }
     }
+
+    /// The last two fingers folded in. That is a hand closing, even while the thumb touches a
+    /// finger: it was so in none of 369 recorded frames of pinching.
+    var isClosing: Bool {
+        [(14, 16), (18, 20)].allSatisfy { joint, tip in apart(points[tip], points[0]) < apart(points[joint], points[0]) }
+    }
+
+    /// Knuckles above the wrist. Not so once a hand is put down or types.
+    var isUpright: Bool { points[0].y - anchor.y > 0.33 * size }
 
     /// Held up, fingers above the knuckles and knuckles above the wrist. Hands on a
     /// keyboard reach towards the camera and are not.

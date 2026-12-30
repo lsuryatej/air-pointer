@@ -3,58 +3,59 @@ import SwiftUI
 
 /// What the setup window shows. Fed by the camera while it is open.
 @Observable final class SetupModel {
-    enum Step: Int, CaseIterable { case welcome, pinch, practice }
+    enum Step: Int, CaseIterable { case welcome, reach, practice }
     enum Skill: String, CaseIterable, Identifiable {
-        case point = "Point", click = "Click", drag = "Drag", scroll = "Scroll"
+        case click = "Tap to click", scroll = "Swipe to scroll", drag = "Hold, then move to drag", menu = "Hold, then let go to right-click"
         var id: Self { self }
         var how: String {
             switch self {
-            case .point: "Move your open hand: slowly to be exact, quickly to go far. Close it to bring it back without moving the pointer."
-            case .click: "Touch your thumb and first finger together, then open them."
-            case .drag: "Hold that pinch and move your hand."
-            case .scroll: "Pinch with your middle finger instead, then move up or down."
+            case .click: "Touch thumb and finger together and part them."
+            case .scroll: "Pinch and move up or down. Let go while moving to flick."
+            case .drag: "Pinch and wait for the ring to fill. Then move."
+            case .menu: "The same, but let go without moving."
             }
         }
-        var finger: Gestures.Finger? { self == .point ? nil : self == .scroll ? .middle : .index }
     }
 
     var step = Step.welcome
     var hand: Hand?
-    var pinched: Gestures.Finger?
-    var pinches = 0
+    var touch = Gestures.Touch.none
+    var patience = 0.0
+    /// The part of the picture the hand has been in, and how much of its reach it has shown.
+    var area: CGRect?
+    var shown = 0.0
     var learned: Set<Skill> = []
     var problem: String?
     var canUseCamera = Camera.isAllowed
     var canControl = Control.isAllowed
 
-    @ObservationIgnored private var learner = Learner()
+    @ObservationIgnored private var reach = Reach()
     @ObservationIgnored private var gestures = Gestures()
-    @ObservationIgnored private var travelled = 0.0
-    @ObservationIgnored private var last: Point?
 
     func see(_ hand: Hand?, at t: Double) {
         self.hand = hand
         switch step {
         case .welcome: break
-        case .pinch:
-            guard let hand else { return }
-            pinched = apart(hand.points[4], hand.points[8]) / hand.size < 0.36 ? .index : nil
-            if learner.pinch(hand) { pinches += 1 }
+        case .reach:
+            // Only an open hand, so putting it down does not count as reach.
+            guard let hand, hand.openFingers >= 3 else { return }
+            reach.see(hand)
+            shown = max(shown, reach.share)
+            let at = CGRect(x: hand.anchor.x, y: hand.anchor.y, width: 0, height: 0)
+            area = area?.union(at) ?? at
         case .practice:
             for action in gestures.update(hand, at: t) { note(action) }
-            pinched = gestures.held
+            touch = gestures.touch
+            patience = gestures.patience
         }
     }
 
     private func note(_ action: Action) {
         switch action {
-        case .move(let p):
-            if let last { travelled += apart(p, last) }
-            last = p
-            if travelled > 900 { learned.insert(.point) }
-        case .release: learned.insert(.click)
-        case .drag: learned.insert(.drag)
-        case .scroll: learned.insert(.scroll)
+        case .click: learned.insert(.click)
+        case .endScroll: learned.insert(.scroll)
+        case .release: learned.insert(.drag)
+        case .secondaryClick: learned.insert(.menu)
         default: break
         }
     }
@@ -63,17 +64,19 @@ import SwiftUI
         guard let after = Step(rawValue: step.rawValue + 1) else { return }
         if after == .practice {
             // Skipped, it stays as it was.
-            if !learner.pinches.isEmpty { Preferences.pinch = learner.pinch }
+            if shown >= 1 { Preferences.reach = reach.reach }
             gestures = Gestures(fit: Preferences.fit)
         }
-        pinched = nil
         step = after
     }
+
+    /// Starts measuring again, for instance after leaning in to look.
+    func measureAgain() { (reach, shown, area) = (Reach(), 0, nil) }
 
     var isStepDone: Bool {
         switch step {
         case .welcome: canUseCamera && canControl
-        case .pinch: pinches >= 3
+        case .reach: shown >= 1
         case .practice: learned.count == Skill.allCases.count
         }
     }
@@ -90,7 +93,7 @@ struct SetupView: View {
             Group {
                 switch model.step {
                 case .welcome: welcome
-                case .pinch: pinch
+                case .reach: reach
                 case .practice: practice
                 }
             }
@@ -126,10 +129,10 @@ struct SetupView: View {
 
     private var welcome: some View {
         VStack(spacing: 22) {
-            LineHand(hand: .posed(at: Point(0.55, 0.92), size: 0.42, pinching: .index), frame: CGRect(x: 0, y: 0, width: 1, height: 1), pinched: .index)
+            LineHand(hand: .posed(at: Point(0.55, 0.92), size: 0.42, isPinching: true), frame: CGRect(x: 0, y: 0, width: 1, height: 1), isPinched: true)
                 .frame(width: 150, height: 150)
                 .accessibilityHidden(true)
-            title("Use Your Hand as the Pointer", "Point with an open hand and pinch to click. Setup takes under a minute.")
+            title("Use Your Hand as the Pointer", "Point with an open hand. Pinch as if you were touching a phone. Setup takes under a minute.")
             VStack(spacing: 10) {
                 permission("Camera", "Sees where your hand is. The picture is never saved or sent.", "camera", model.canUseCamera, "Allow", allowCamera)
                 permission(Control.name, Control.how, "accessibility", model.canControl, "Open Settings", allowControl)
@@ -155,8 +158,17 @@ struct SetupView: View {
     private var stage: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 16).fill(Color.accentColor.opacity(0.16))
+            if model.step == .reach, let area = model.area {
+                GeometryReader { g in
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color.accentColor.opacity(0.22))
+                        .stroke(Color.accentColor, lineWidth: 1.5)
+                        .frame(width: area.width * g.size.width, height: area.height * g.size.width)
+                        .offset(x: area.minX * g.size.width, y: area.minY * g.size.width)
+                }
+            }
             if let hand = model.hand {
-                LineHand(hand: hand, pinched: model.pinched)
+                LineHand(hand: hand, isPinched: model.touch != .none)
             } else {
                 Label("Hold one hand up to the camera", systemImage: "hand.raised").font(.title3).foregroundStyle(.secondary)
             }
@@ -165,27 +177,29 @@ struct SetupView: View {
         .clipShape(.rect(cornerRadius: 16))
     }
 
-    private var pinch: some View {
-        VStack(spacing: 18) {
-            title("Pinch Three Times", "Touch your thumb and first finger together, then open them fully. Keep your other fingers out: a closed hand does nothing.")
+    private var reach: some View {
+        VStack(spacing: 16) {
+            title("Show How Far You Reach", "Rest your elbow on the desk if you like. Then move your open hand in a big, easy circle. That much will cross the whole screen.")
             stage
-            HStack(spacing: 10) {
-                ForEach(0..<3, id: \.self) { i in
-                    Image(systemName: i < model.pinches ? "circle.fill" : "circle").foregroundStyle(i < model.pinches ? Color.accentColor : .secondary)
-                }
+            HStack(spacing: 12) {
+                ProgressView(value: model.shown)
+                    .frame(width: 220)
+                    .accessibilityLabel("Reach shown")
+                Button("Start Again") { model.measureAgain() }.disabled(model.area == nil)
             }
-            .font(.title2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(min(3, model.pinches)) of 3 pinches")
         }
     }
 
     private var practice: some View {
         VStack(spacing: 16) {
             title("Try All Four", "Nothing on your Mac moves yet. Each one gets a tick when it works.")
-            HStack(alignment: .top, spacing: 18) {
-                stage.frame(width: 250)
-                VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 20) {
+                VStack(spacing: 10) {
+                    stage.frame(width: 250)
+                    ProgressView(value: model.touch == .holding || model.touch == .dragging ? 1 : model.patience) { Text(said).font(.callout) }
+                        .frame(width: 250)
+                }
+                VStack(alignment: .leading, spacing: 13) {
                     ForEach(SetupModel.Skill.allCases) { skill in
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: model.learned.contains(skill) ? "checkmark.circle.fill" : "circle")
@@ -201,9 +215,18 @@ struct SetupView: View {
                     }
                 }
             }
-            Text("Tap your thumb and middle finger without moving for a right-click. Touch the trackpad at any time to take over.")
+            Text("Touch the trackpad or keyboard at any time to take over.")
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var said: String {
+        switch model.touch {
+        case .none: model.hand == nil ? "No hand in view" : "Pointing"
+        case .touching: "Touching"
+        case .scrolling: "Scrolling"
+        case .holding: "Picked up: move, or let go"
+        case .dragging: "Dragging"
         }
     }
 }

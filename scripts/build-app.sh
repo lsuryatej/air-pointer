@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds and signs "Air Pointer.app" and puts it in ~/Applications.
+# Builds and signs "Air Pointer.app" and puts it in ~/Applications. An older version
+# already there is kept beside it as a zip.
 set -e
 cd "${0:h}/.."
 swift build -c release
@@ -19,6 +20,16 @@ iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icn
 identity=$(security find-identity -v -p codesigning | awk '/Apple Development|Developer ID/ { print $2; exit }')
 codesign --force --options runtime --entitlements scripts/entitlements.plist --sign "${identity:--}" "$app"
 mkdir -p ~/Applications
-rm -rf ~/Applications/"Air Pointer.app"
+old=~/Applications/"Air Pointer.app"
+if [ -d "$old" ]; then
+  was=$(plutil -extract CFBundleShortVersionString raw "$old/Contents/Info.plist")
+  zip=~/Applications/"Air Pointer $was backup.zip"
+  # The first build of a version is the one worth going back to.
+  if [ "$was" != "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" ] && [ ! -e "$zip" ]; then
+    ditto -c -k --keepParent "$old" "$zip"
+    echo "Kept version $was as $zip"
+  fi
+  rm -rf "$old"
+fi
 mv "$app" ~/Applications/
 echo "Installed in ~/Applications"

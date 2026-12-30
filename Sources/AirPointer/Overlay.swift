@@ -2,11 +2,12 @@ import AirPointerCore
 import AppKit
 
 /// A thin ring around the pointer, clear in the middle so it hides nothing. It
-/// closes as the fingers do, and settles around
-/// whatever control the pointer has snapped to.
+/// closes as the fingers do, and settles around whatever control the pointer has snapped to.
+/// Scrolling turns it into a pill, and holding fills a second ring around it.
 final class Overlay {
     private let panel: NSPanel
     private let halo = CALayer()
+    private let wait = CAShapeLayer()
     private var screen = NSScreen.main ?? NSScreen.screens[0]
 
     init() {
@@ -27,6 +28,14 @@ final class Overlay {
         halo.shadowOffset = .zero
         halo.opacity = 0
         view.layer?.addSublayer(halo)
+        wait.fillColor = nil
+        wait.lineWidth = 3
+        wait.lineCap = .round
+        wait.shadowOpacity = 0.35
+        wait.shadowRadius = 3
+        wait.shadowOffset = .zero
+        wait.opacity = 0
+        view.layer?.addSublayer(wait)
     }
 
     func show(on screen: NSScreen) {
@@ -39,21 +48,27 @@ final class Overlay {
     func hide() { panel.orderOut(nil) }
 
     /// place and target use the top left of the main screen as their origin.
-    func draw(place: CGPoint, target: Box?, closeness: Double, isHeld: Bool, isVisible: Bool) {
+    func draw(place: CGPoint, target: Box?, closeness: Double, touch: Gestures.Touch, patience: Double, isSideways: Bool, isVisible: Bool) {
         let top = NSScreen.screens[0].frame.maxY
         func local(_ r: CGRect) -> CGRect {
             CGRect(x: r.minX - screen.frame.minX, y: top - r.maxY - screen.frame.minY, width: r.width, height: r.height)
         }
-        let frame: CGRect
-        let radius: Double
-        if let target, !isHeld || target.distance(to: Point(place.x, place.y)) == 0 {
-            let edge = 4 - 3 * closeness
-            frame = CGRect(x: target.x, y: target.y, width: target.width, height: target.height).insetBy(dx: -edge, dy: -edge)
-            radius = min(11, min(frame.width, frame.height) / 2)
-        } else {
-            let r = 15 - 9 * closeness
-            frame = CGRect(x: place.x - r, y: place.y - r, width: r * 2, height: r * 2)
-            radius = r
+        func around(_ w: Double, _ h: Double) -> CGRect { CGRect(x: place.x - w, y: place.y - h, width: w * 2, height: h * 2) }
+        let isHeld = touch == .holding || touch == .dragging
+        var frame: CGRect, radius: Double
+        switch touch {
+        case .scrolling: // a pill that points the way the page goes
+            (frame, radius) = (isSideways ? around(19, 5.5) : around(5.5, 19), 5.5)
+        case .holding, .dragging: (frame, radius) = (around(11, 11), 11)
+        case .none, .touching:
+            if let target {
+                let edge = 4 - 3 * closeness
+                frame = CGRect(x: target.x, y: target.y, width: target.width, height: target.height).insetBy(dx: -edge, dy: -edge)
+                radius = min(11, min(frame.width, frame.height) / 2)
+            } else {
+                let r = 15 - 9 * closeness
+                (frame, radius) = (around(r, r), r)
+            }
         }
         let accent = NSColor.controlAccentColor
         CATransaction.begin()
@@ -62,8 +77,20 @@ final class Overlay {
         halo.frame = local(frame)
         halo.cornerRadius = radius
         halo.borderColor = accent.withAlphaComponent(0.95).cgColor
-        halo.backgroundColor = accent.withAlphaComponent(isHeld ? 0.3 : 0).cgColor
+        halo.backgroundColor = accent.withAlphaComponent(isHeld ? 0.55 : touch == .none ? 0 : 0.3).cgColor
         halo.opacity = isVisible ? 1 : 0
+        CATransaction.commit()
+
+        // Holding still fills a ring. Once it is full, the thing under it is picked up.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let middle = local(around(0, 0)).origin
+        wait.path = CGPath(ellipseIn: CGRect(x: -19, y: -19, width: 38, height: 38), transform: nil)
+        wait.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 2).scaledBy(x: 1, y: -1))
+        wait.position = middle
+        wait.strokeColor = accent.cgColor
+        wait.strokeEnd = patience
+        wait.opacity = touch == .touching && patience > 0 && isVisible ? 1 : 0
         CATransaction.commit()
     }
 }

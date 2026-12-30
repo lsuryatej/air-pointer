@@ -10,6 +10,8 @@ public struct Box: Equatable, Sendable {
     public func nearest(_ p: Point) -> Point {
         Point(max(x, min(x + width, p.x)), max(y, min(y + height, p.y)))
     }
+    /// The nearest place in it that a pointer can be.
+    public func kept(_ p: Point) -> Point { Point(max(x, min(x + width - 1, p.x)), max(y, min(y + height - 1, p.y))) }
     public func distance(to p: Point) -> Double { apart(nearest(p), p) }
 }
 

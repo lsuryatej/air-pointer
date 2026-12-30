@@ -94,30 +94,37 @@ enum Tools: String {
                 frames.append((f.t / 1000, f.phase == "intro" ? "before \(f.drill)" : f.drill, hand))
             }
         } else { return print("not a recording") }
-        var gestures = Gestures(fit: Preferences.fit), order: [String] = [], said: [String: [String: Double]] = [:]
+        var gestures = Gestures(), scroller = Scroller(), part = "", line: [String] = [], last = 0.0
+        func finish() { if !part.isEmpty { print(part.padding(toLength: 14, withPad: " ", startingAt: 0) + line.joined(separator: ", ")) } }
         for f in frames {
-            if said[f.part] == nil { order.append(f.part); said[f.part] = [:] }
-            func add(_ what: String, _ n: Double = 1) { said[f.part]![what, default: 0] += n }
-            add("frames")
-            if f.hand != nil { add("hand") }
-            let before = gestures.place
+            if f.part != part {
+                finish()
+                (part, line) = (f.part, [])
+            }
+            gestures.isCoasting = scroller.isCoasting
+            _ = scroller.tick(after: min(f.t - last, 0.1))
+            last = f.t
             for a in gestures.update(f.hand, at: f.t) {
                 switch a {
-                case .press(_, let clicks): add(clicks > 1 ? "double-clicks" : "clicks")
-                case .drag: add("dragged", apart(before, gestures.place))
-                case .move: add("moved", apart(before, gestures.place))
-                case .secondaryClick: add("right-clicks")
-                case .scroll(let by): add("scrolled", apart(by, .zero))
-                case .vanish: add("lost")
-                default: break
+                case .appear: line.append("hand found")
+                case .click(_, let clicks): line.append(clicks > 1 ? "click \(clicks)" : "click")
+                case .grab: line.append("picked up")
+                case .press: line.append("drag")
+                case .release: line.append("dropped")
+                case .secondaryClick: line.append("right-click")
+                case .scroll(let by): scroller.follow(by)
+                case .endScroll(let speed):
+                    scroller.letGo(at: speed)
+                    line.append(apart(speed, .zero) > 150 ? "flick" : "scroll")
+                case .stopPage:
+                    _ = scroller.stop()
+                    line.append("stopped the page")
+                case .vanish: line.append("hand gone")
+                case .move, .drag: break
                 }
             }
         }
-        for part in order {
-            let v = said[part]!
-            let rest = v.filter { !["frames", "hand"].contains($0.key) }.sorted { $0.key < $1.key }.map { "\($0.key) \(Int($0.value))" }.joined(separator: ", ")
-            print(part.padding(toLength: 22, withPad: " ", startingAt: 0) + "hand seen \(Int(100 * (v["hand"] ?? 0) / v["frames"]!))%  " + rest)
-        }
+        finish()
     }
 
     @MainActor private func snapshots(_ folder: String) {
@@ -140,10 +147,9 @@ enum Tools: String {
             let m = SetupModel()
             m.step = step
             m.canUseCamera = true
-            m.hand = .posed(at: Point(0.52, 0.66), size: 0.27, pinching: step == .pinch ? .index : nil)
-            (m.pinches, m.learned) = (2, [.point, .click])
-            m.pinched = step == .pinch ? .index : nil
-            if step == .practice { m.hand = .posed(at: Point(0.47, 0.56), size: 0.24) }
+            m.hand = .posed(at: Point(0.52, 0.6), size: 0.22, isPinching: step == .practice)
+            (m.learned, m.shown, m.area) = ([.click, .scroll], 0.7, CGRect(x: 0.3, y: 0.24, width: 0.36, height: 0.2))
+            if step == .practice { (m.touch, m.patience) = (.touching, 0.6) }
             for dark in [false, true] {
                 save(SetupView(model: m, allowCamera: {}, allowControl: {}, finish: {}).background(Color(nsColor: .windowBackgroundColor)), "setup-\(step.rawValue + 1)-\(dark ? "dark" : "light")", dark: dark)
             }
@@ -158,7 +164,7 @@ private struct Icon: View {
         ZStack {
             RoundedRectangle(cornerRadius: 186, style: .continuous)
                 .fill(LinearGradient(colors: [Color(red: 0.24, green: 0.52, blue: 0.62), Color(red: 0.10, green: 0.27, blue: 0.38)], startPoint: .top, endPoint: .bottom))
-            LineHand(hand: .posed(at: Point(0.55, 0.88), size: 0.36, pinching: .index), frame: CGRect(x: 0, y: 0, width: 1, height: 1), pinched: .index, ink: .white, dot: Color(red: 0.93, green: 0.42, blue: 0.22), weight: 26, isIcon: true)
+            LineHand(hand: .posed(at: Point(0.55, 0.88), size: 0.36, isPinching: true), frame: CGRect(x: 0, y: 0, width: 1, height: 1), isPinched: true, ink: .white, dot: Color(red: 0.93, green: 0.42, blue: 0.22), weight: 26, isIcon: true)
         }
         .frame(width: 824, height: 824)
         .padding(100)

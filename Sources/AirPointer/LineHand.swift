@@ -8,7 +8,7 @@ struct LineHand: View {
     var hand: Hand
     /// The part of the camera frame to show.
     var frame = CGRect(x: 0, y: 0, width: 1, height: 0.75)
-    var pinched: Gestures.Finger?
+    var isPinched = false
     var ink = Color.primary
     var dot = Color.accentColor
     var weight = 1.5
@@ -27,9 +27,9 @@ struct LineHand: View {
             for bone in Self.bones { lines.addLines(bone.map { points[$0] }) }
             g.stroke(lines, with: .color(ink.opacity(isIcon ? 0.95 : 0.55)), style: StrokeStyle(lineWidth: weight, lineCap: .round, lineJoin: .round))
 
-            let finger = pinched ?? (apart(hand.points[4], hand.points[8]) <= apart(hand.points[4], hand.points[12]) ? .index : .middle)
-            let thumb = points[4], tip = points[finger == .index ? 8 : 12]
-            if pinched == nil {
+            let thumb = points[4]
+            let tip = points[apart(hand.points[4], hand.points[8]) <= apart(hand.points[4], hand.points[12]) ? 8 : 12]
+            if !isPinched {
                 var gap = Path()
                 gap.addLines([thumb, tip])
                 g.stroke(gap, with: .color(dot), style: StrokeStyle(lineWidth: weight, lineCap: .round))
@@ -51,8 +51,8 @@ struct LineHand: View {
 }
 
 extension Hand {
-    /// A made-up hand for pictures: open, or pinching with one finger.
-    static func posed(at place: Point, size: Double, pinching finger: Gestures.Finger? = nil) -> Hand {
+    /// A made-up hand for pictures.
+    static func posed(at place: Point, size: Double, isPinching: Bool = false) -> Hand {
         var shape: [Point] = [
             .init(0, 0), .init(-0.28, -0.18), .init(-0.5, -0.42), .init(-0.68, -0.64), .init(-0.82, -0.85),
             .init(-0.26, -0.95), .init(-0.34, -1.35), .init(-0.38, -1.6), .init(-0.41, -1.82),
@@ -60,12 +60,8 @@ extension Hand {
             .init(0.22, -0.93), .init(0.28, -1.33), .init(0.31, -1.6), .init(0.33, -1.82),
             .init(0.42, -0.8), .init(0.53, -1.08), .init(0.59, -1.28), .init(0.64, -1.47),
         ]
-        switch finger {
-        case .index:
+        if isPinching {
             for (i, p) in [3: Point(-0.6, -0.72), 4: Point(-0.56, -1.03), 6: Point(-0.5, -1.29), 7: Point(-0.63, -1.2), 8: Point(-0.6, -1.03)] { shape[i] = p }
-        case .middle:
-            for (i, p) in [3: Point(-0.46, -0.74), 4: Point(-0.33, -1.06), 10: Point(-0.12, -1.38), 11: Point(-0.3, -1.28), 12: Point(-0.35, -1.1)] { shape[i] = p }
-        case nil: break
         }
         return Hand(points: shape.map { $0 * size + place })!
     }

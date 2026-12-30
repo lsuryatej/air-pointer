@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(.separator())
         let speeds = menu.addItem(withTitle: "Pointer Speed", action: nil, keyEquivalent: "")
         speeds.submenu = NSMenu()
-        for (name, speed) in [("Slow", 0.65), ("Normal", 1.0), ("Fast", 1.5)] {
+        for (name, speed) in [("Slow", 0.75), ("Normal", 1.0), ("Fast", 1.35)] {
             let i = speeds.submenu!.addItem(withTitle: name, action: #selector(setSpeed), keyEquivalent: "")
             (i.target, i.representedObject, i.state) = (self, speed, Preferences.speed == speed ? .on : .off)
         }

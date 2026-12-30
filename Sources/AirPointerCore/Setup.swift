@@ -42,6 +42,7 @@ public struct Learner: Sendable {
     public var fit: Fit {
         var fit = Fit()
         if let e = extent, covered >= 1 { (fit.left, fit.right, fit.top, fit.bottom) = (e.left, e.right, e.top, e.bottom) }
+        fit.ease()
         // A little looser than their own pinch, within what is still clearly a pinch.
         if let most = pinches.max() { fit.pinch = max(0.18, min(0.3, most * 1.35)) }
         return fit

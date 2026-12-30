@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: Menu
 
+    func menuWillOpen(_: NSMenu) { controller.isMenuOpen = true }
+    func menuDidClose(_: NSMenu) { controller.isMenuOpen = false }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         func add(_ title: String, _ symbol: String? = nil, _ action: Selector?, key: String = "", on: Bool? = nil) {
@@ -50,8 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func toggle() {
-        if controller.state != .off { return controller.turnOff() }
-        guard Preferences.isSetUp, Camera.isAllowed, AXIsProcessTrusted() else { return openSetup() }
+        if controller.state != .off {
+            controller.turnOff()
+            // Setup would only turn the camera on again.
+            window?.close()
+            return
+        }
+        guard Preferences.isSetUp, Camera.isAllowed, Control.isAllowed else { return openSetup() }
         window?.close()
         do { try controller.turnOn() } catch { complain(error) }
     }
@@ -97,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.contentViewController = NSHostingController(rootView: SetupView(
                 model: model,
                 allowCamera: { [weak self] in self?.askForCamera() },
-                allowControl: { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) },
+                allowControl: Control.ask,
                 finish: { [weak self] in self?.finishSetup() }
             ))
             w.delegate = self
@@ -105,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.model = model
             window = w
             controller.listener = { [weak model] hand, t in model?.see(hand, at: t) }
-            // macOS does not say when Accessibility is allowed, so look.
+            // macOS does not say when control is allowed, so look.
             poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkPermissions() }
         }
         NSApp.activate()
@@ -124,7 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func checkPermissions() {
         guard let model else { return }
         model.canUseCamera = Camera.isAllowed
-        model.canControl = AXIsProcessTrusted()
+        model.canControl = Control.isAllowed
+        // No camera behind a window that is hidden or covered.
+        guard window?.occlusionState.contains(.visible) == true else { return controller.turnOff() }
         // The camera light only comes on once a step needs it.
         guard model.step != .welcome, controller.state == .off, model.canUseCamera else { return }
         do {

@@ -171,3 +171,25 @@ let centre = Point(0.5, 0.24)
     #expect(made == 3)
     #expect(l.fit.left > 0.4 && l.fit.right < 0.8 && l.fit.pinch > 0.2 && l.fit.pinch < 0.26)
 }
+
+@Test func scrollingWorksOutsideTheAreaThatCoversTheScreen() {
+    var p = Player()
+    let low = Point(0.5, Fit().bottom + 0.1)
+    p.show(hand(at: low), frames: 20)
+    p.show(hand(at: low, middle: 0.1), frames: 3)
+    for i in 1...8 { p.show(hand(at: low - Point(0, 0.008 * Double(i)), middle: 0.1)) }
+    var total = 0.0
+    for case .scroll(let by) in p.log { total += by.y }
+    #expect(total < -0.05)
+}
+
+@Test func aLooserMiddlePinchStillScrollsForSomeoneWhoPinchesTightly() {
+    var fit = Fit()
+    fit.pinch = 0.18
+    var p = Player()
+    p.gestures = Gestures(fit: fit)
+    p.show(hand(at: centre), frames: 20)
+    p.show(hand(at: centre, index: 0.5, middle: 0.24), frames: 4)
+    #expect(p.gestures.held == .middle)
+    #expect(p.presses == 0)
+}

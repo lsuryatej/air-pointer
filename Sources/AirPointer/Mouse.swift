@@ -25,6 +25,17 @@ final class Mouse {
         }
     }
 
+    private var strays = 0
+    /// Whether the pointer is somewhere we did not put it. Events do not reach us
+    /// while a menu is open, so this is also how the trackpad is noticed there.
+    func wasTaken() -> Bool {
+        guard let here = CGEvent(source: nil)?.location else { return false }
+        let now = CACurrentMediaTime()
+        let ours = recent.filter { now - $0.t < 0.12 }.map(\.place) + [place]
+        strays = ours.contains { hypot($0.x - here.x, $0.y - here.y) < 2.5 } ? 0 : strays + 1
+        return strays >= 3
+    }
+
     func adopt() { place = CGEvent(source: nil)?.location ?? .zero }
 
     func move(to p: CGPoint) {

@@ -51,6 +51,8 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var onHand: ((Hand?, Double) -> Void)?
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "air-pointer.camera", qos: .userInteractive)
+    // Starting and stopping wait for the camera, so they never share a queue with its pictures.
+    private let power = DispatchQueue(label: "air-pointer.power", qos: .userInitiated)
     private let finder = HandFinder()
     private var isReady = false
     private var lastSeen = 0.0
@@ -61,13 +63,11 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     func start() throws {
         guard Self.isAllowed else { throw Problem.blocked }
         if !isReady { try prepare() }
-        queue.async {
-            self.lastSeen = CACurrentMediaTime()
-            self.session.startRunning()
-        }
+        queue.async { self.lastSeen = CACurrentMediaTime() }
+        power.async { self.session.startRunning() }
     }
 
-    func stop() { queue.async { self.session.stopRunning() } }
+    func stop() { power.async { self.session.stopRunning() } }
 
     private func prepare() throws {
         guard let device = AVCaptureDevice.default(for: .video) else { throw Problem.missing }

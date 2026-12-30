@@ -23,8 +23,16 @@ final class Controller: NSObject {
     private var link: CADisplayLink?
     private var monitors: [Any] = []
     private var restUntil = 0.0
+    /// While our own menu is open and the trackpad is in use, the hand stays out of it.
+    var isMenuOpen = false {
+        didSet {
+            if isMenuOpen, state == .resting { restUntil = .infinity }
+            if !isMenuOpen { restUntil = min(restUntil, CACurrentMediaTime() + Self.rest) }
+        }
+    }
     private var lastHand = 0.0
     private var lastLook = 0.0
+    private var isDragging = false
     private var ticks = 0.0
 
     static let rest = 1.0 // seconds to keep quiet after the trackpad or keyboard is used
@@ -72,7 +80,10 @@ final class Controller: NSObject {
         if Preferences.turnsOffAlone, t - lastHand > Self.patience { return turnOff(because: "Camera off. No hand for a minute.") }
         guard t > restUntil else { return }
         if state == .resting { state = .waiting }
+        let steered = state == .steering
         perform(gestures.update(hand, at: t))
+        // Nothing else on screen says the camera is still on.
+        if steered, state == .waiting { notice.say("Hold up an open hand", symbol: "hand.raised", for: 4) }
     }
 
     private func perform(_ actions: [Action]) {
@@ -97,7 +108,10 @@ final class Controller: NSObject {
             case .drag(let p):
                 magnet.reset()
                 goal = onScreen(p)
-            case .release(_, _):
+                isDragging = true
+            case .release(let p, _):
+                if isDragging { goal = onScreen(p) }
+                isDragging = false
                 mouse.move(to: goal)
                 mouse.release()
                 lastLook = 0 // a click usually changes what is on screen
@@ -147,6 +161,7 @@ final class Controller: NSObject {
     }
 
     @objc private func tick() {
+        if mouse.wasTaken() { return yield() }
         let now = CACurrentMediaTime()
         let share = 1 - exp(-(now - ticks) / 0.028)
         ticks = now
@@ -163,14 +178,18 @@ final class Controller: NSObject {
     // Touching the trackpad, mouse or keyboard always wins.
     private func watchForRealInput() {
         let kinds: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown, .leftMouseDragged]
-        let yield: (NSEvent) -> Void = { [weak self] e in
+        let check: (NSEvent) -> Void = { [weak self] e in
             guard let self, state != .off, !mouse.isOwn(e) else { return }
-            restUntil = CACurrentMediaTime() + Self.rest
-            perform(gestures.cancel())
-            state = .resting
+            yield()
         }
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: kinds, handler: yield) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: kinds, handler: { yield($0); return $0 }) { monitors.append(m) }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: kinds, handler: check) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: kinds, handler: { check($0); return $0 }) { monitors.append(m) }
+    }
+
+    private func yield() {
+        restUntil = isMenuOpen ? .infinity : CACurrentMediaTime() + Self.rest
+        perform(gestures.cancel())
+        state = .resting
     }
 }
 
@@ -178,7 +197,11 @@ enum Preferences {
     private static let store = UserDefaults.standard
 
     static var fit: Fit {
-        get { store.data(forKey: "fit").flatMap { try? JSONDecoder().decode(Fit.self, from: $0) } ?? Fit() }
+        get {
+            var fit = store.data(forKey: "fit").flatMap { try? JSONDecoder().decode(Fit.self, from: $0) } ?? Fit()
+            fit.ease()
+            return fit
+        }
         set { store.set(try? JSONEncoder().encode(newValue), forKey: "fit") }
     }
     static var isSetUp: Bool {

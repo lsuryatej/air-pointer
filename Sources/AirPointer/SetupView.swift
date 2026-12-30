@@ -20,13 +20,14 @@ import SwiftUI
 
     var step = Step.welcome
     var hand: Hand?
-    var isPinched = false
+    var pinched: Gestures.Finger?
+    var fit: Fit? // the area that covers the screen, once learned
     var covered = 0.0
     var pinches = 0
     var learned: Set<Skill> = []
     var problem: String?
     var canUseCamera = Camera.isAllowed
-    var canControl = AXIsProcessTrusted()
+    var canControl = Control.isAllowed
 
     @ObservationIgnored private var learner = Learner()
     @ObservationIgnored private var gestures = Gestures()
@@ -43,11 +44,11 @@ import SwiftUI
             covered = learner.covered
         case .pinch:
             guard let hand else { return }
-            isPinched = apart(hand.points[4], hand.points[8]) / hand.size < 0.32
+            pinched = apart(hand.points[4], hand.points[8]) / hand.size < 0.32 ? .index : nil
             if learner.pinch(hand) { pinches += 1 }
         case .practice:
             for action in gestures.update(hand, at: t) { note(action) }
-            isPinched = gestures.held != nil
+            pinched = gestures.held
         }
     }
 
@@ -69,8 +70,9 @@ import SwiftUI
         if after == .practice {
             Preferences.fit = learner.fit
             gestures = Gestures(fit: learner.fit)
+            fit = learner.fit
         }
-        isPinched = false
+        pinched = nil
         step = after
     }
 
@@ -120,25 +122,25 @@ struct SetupView: View {
             .controlSize(.large)
             .padding(20)
         }
-        .frame(width: 620, height: 520)
+        .frame(width: 620, height: 550)
     }
 
     private func title(_ text: String, _ detail: String) -> some View {
         VStack(spacing: 8) {
             Text(text).font(.largeTitle.bold())
-            Text(detail).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            Text(detail).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var welcome: some View {
         VStack(spacing: 22) {
-            PaperHand(hand: .posed(at: Point(0.55, 0.92), size: 0.42, pinching: .index), frame: CGRect(x: 0, y: 0, width: 1, height: 1), isPinched: true)
-                .frame(width: 170, height: 170)
+            LineHand(hand: .posed(at: Point(0.55, 0.92), size: 0.42, pinching: .index), frame: CGRect(x: 0, y: 0, width: 1, height: 1), pinched: .index)
+                .frame(width: 150, height: 150)
                 .accessibilityHidden(true)
             title("Use Your Hand as the Pointer", "Point with an open hand and pinch to click. Setup takes about a minute.")
             VStack(spacing: 10) {
                 permission("Camera", "Sees where your hand is. The picture is never saved or sent.", "camera", model.canUseCamera, "Allow", allowCamera)
-                permission("Accessibility", "Moves the pointer, clicks, and finds buttons to snap to.", "accessibility", model.canControl, "Open Settings", allowControl)
+                permission(Control.name, Control.how, "accessibility", model.canControl, "Open Settings", allowControl)
             }
         }
     }
@@ -148,7 +150,7 @@ struct SetupView: View {
             Image(systemName: symbol).font(.title2).frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.headline)
-                Text(why).foregroundStyle(.secondary)
+                Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if isOn { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) } else { Button(action, action: allow) }
@@ -162,7 +164,7 @@ struct SetupView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 16).fill(Color.accentColor.opacity(0.16))
             if let hand = model.hand {
-                PaperHand(hand: hand, isPinched: model.isPinched)
+                LineHand(hand: hand, pinched: model.pinched, area: model.fit)
             } else {
                 Label("Hold one hand up to the camera", systemImage: "hand.raised").font(.title3).foregroundStyle(.secondary)
             }
@@ -181,7 +183,7 @@ struct SetupView: View {
 
     private var pinch: some View {
         VStack(spacing: 18) {
-            title("Pinch Three Times", "Touch your thumb and first finger together, then open them fully.")
+            title("Pinch Three Times", "Touch your thumb and first finger together, then open them fully. Keep your other fingers out: a closed hand does nothing.")
             stage
             HStack(spacing: 10) {
                 ForEach(0..<3, id: \.self) { i in

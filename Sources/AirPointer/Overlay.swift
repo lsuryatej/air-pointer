@@ -1,7 +1,8 @@
 import AirPointerCore
 import AppKit
 
-/// The halo around the pointer. It closes as the fingers do, and settles around
+/// A thin ring around the pointer, clear in the middle so it hides nothing. It
+/// closes as the fingers do, and settles around
 /// whatever control the pointer has snapped to.
 final class Overlay {
     private let panel: NSPanel
@@ -19,7 +20,7 @@ final class Overlay {
         let view = NSView()
         view.wantsLayer = true
         panel.contentView = view
-        halo.borderWidth = 2
+        halo.borderWidth = 1.5
         halo.cornerCurve = .continuous
         halo.shadowOpacity = 0.35
         halo.shadowRadius = 3
@@ -46,11 +47,11 @@ final class Overlay {
         let frame: CGRect
         let radius: Double
         if let target, !isHeld || target.distance(to: Point(place.x, place.y)) == 0 {
-            let edge = 5 - 3 * closeness
+            let edge = 4 - 3 * closeness
             frame = CGRect(x: target.x, y: target.y, width: target.width, height: target.height).insetBy(dx: -edge, dy: -edge)
             radius = min(11, min(frame.width, frame.height) / 2)
         } else {
-            let r = 22 - 11 * closeness
+            let r = 15 - 9 * closeness
             frame = CGRect(x: place.x - r, y: place.y - r, width: r * 2, height: r * 2)
             radius = r
         }
@@ -61,7 +62,7 @@ final class Overlay {
         halo.frame = local(frame)
         halo.cornerRadius = radius
         halo.borderColor = accent.withAlphaComponent(0.95).cgColor
-        halo.backgroundColor = accent.withAlphaComponent(isHeld ? 0.38 : 0.10).cgColor
+        halo.backgroundColor = accent.withAlphaComponent(isHeld ? 0.3 : 0).cgColor
         halo.opacity = isVisible ? 1 : 0
         CATransaction.commit()
     }

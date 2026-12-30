@@ -1,4 +1,5 @@
 import AirPointerCore
+import HandTrials
 import AppKit
 import SwiftUI
 import Vision
@@ -8,6 +9,7 @@ enum Tools: String {
     case look = "--look" // says what is seen in each picture in a folder
     case replay = "--replay" // plays a recording of hand points through the gestures
     case targets = "--targets" // times the search for controls in the app with this name
+    case trials = "--trials" // made-up shaky hands try every gesture; takes any path
     case snapshots = "--snapshots" // draws the setup window and icon into a folder
 
     @MainActor func run(_ path: String) {
@@ -16,6 +18,7 @@ enum Tools: String {
         case .look: look(path)
         case .replay: replay(path)
         case .targets: targets(path)
+        case .trials: report()
         case .snapshots: snapshots(path)
         }
     }
@@ -119,7 +122,8 @@ enum Tools: String {
             m.canUseCamera = true
             m.hand = .posed(at: Point(0.52, 0.66), size: 0.27, pinching: step == .pinch ? .index : nil)
             (m.covered, m.pinches, m.learned) = (0.6, 2, [.point, .click])
-            m.isPinched = step == .pinch
+            m.pinched = step == .pinch ? .index : nil
+            if step == .practice { (m.fit, m.hand) = (Fit(), .posed(at: Point(0.47, 0.52), size: 0.2)) }
             for dark in [false, true] {
                 save(SetupView(model: m, allowCamera: {}, allowControl: {}, finish: {}).background(Color(nsColor: .windowBackgroundColor)), "setup-\(step.rawValue + 1)-\(dark ? "dark" : "light")", dark: dark)
             }
@@ -128,13 +132,13 @@ enum Tools: String {
     }
 }
 
-/// The app icon: a paper hand, pinching, on a deep blue field.
+/// The app icon: a line-drawn hand, pinching, on a deep blue field.
 private struct Icon: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 186, style: .continuous)
                 .fill(LinearGradient(colors: [Color(red: 0.24, green: 0.52, blue: 0.62), Color(red: 0.10, green: 0.27, blue: 0.38)], startPoint: .top, endPoint: .bottom))
-            PaperHand(hand: .posed(at: Point(0.55, 0.88), size: 0.36, pinching: .index), frame: CGRect(x: 0, y: 0, width: 1, height: 1), isPinched: true, dot: Color(red: 0.93, green: 0.42, blue: 0.22))
+            LineHand(hand: .posed(at: Point(0.55, 0.88), size: 0.36, pinching: .index), frame: CGRect(x: 0, y: 0, width: 1, height: 1), pinched: .index, ink: .white, dot: Color(red: 0.93, green: 0.42, blue: 0.22), weight: 26, isIcon: true)
         }
         .frame(width: 824, height: 824)
         .padding(100)

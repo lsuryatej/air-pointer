@@ -26,6 +26,13 @@ public struct Hand: Sendable {
         max(apart(points[0], points[9]), 1.4 * apart(points[5], points[17]))
     }
 
+    /// A fist, or a hand curling up as it is put down. In a pinch the other fingers
+    /// stay out: recorded ones reach 1.2 or more here, and curled hands under 0.95.
+    func isCurled(pinching finger: Gestures.Finger) -> Bool {
+        let others = finger == .index ? [(10, 12), (14, 16), (18, 20)] : [(6, 8), (14, 16), (18, 20)]
+        return others.filter { joint, tip in apart(points[tip], points[0]) > apart(points[joint], points[0]) }.count < 2
+    }
+
     /// The least this many fingers, not counting the thumb, that point away from the wrist.
     public var openFingers: Int {
         [(6, 8), (10, 12), (14, 16), (18, 20)].filter { joint, tip in

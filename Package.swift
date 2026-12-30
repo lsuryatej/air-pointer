@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS(.v15)],
     targets: [
         .target(name: "AirPointerCore"),
-        .executableTarget(name: "AirPointer", dependencies: ["AirPointerCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "AirPointerCoreTests", dependencies: ["AirPointerCore"]),
+        .target(name: "HandTrials", dependencies: ["AirPointerCore"]),
+        .executableTarget(name: "AirPointer", dependencies: ["AirPointerCore", "HandTrials"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "AirPointerCoreTests", dependencies: ["AirPointerCore", "HandTrials"]),
     ]
 )

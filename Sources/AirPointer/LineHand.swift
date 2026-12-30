@@ -9,8 +9,6 @@ struct LineHand: View {
     /// The part of the camera frame to show.
     var frame = CGRect(x: 0, y: 0, width: 1, height: 0.75)
     var pinched: Gestures.Finger?
-    /// Drawn as an outline: the part of the picture that reaches the whole screen.
-    var area: Fit?
     var ink = Color.primary
     var dot = Color.accentColor
     var weight = 1.5
@@ -24,11 +22,6 @@ struct LineHand: View {
             func at(_ p: Point) -> CGPoint { CGPoint(x: (p.x - frame.minX) * scale, y: (p.y - frame.minY) * scale) }
             func disc(_ p: CGPoint, _ r: Double) -> Path { Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)) }
             let points = hand.points.map(at)
-
-            if let area {
-                let a = at(Point(area.left, area.top)), b = at(Point(area.right, area.bottom))
-                g.stroke(Path(roundedRect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), cornerRadius: 6), with: .color(ink.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-            }
 
             var lines = Path()
             for bone in Self.bones { lines.addLines(bone.map { points[$0] }) }

@@ -23,7 +23,7 @@ public struct Target: Equatable, Sendable {
 
 /// Pulls the pointer onto the control it is nearly on, so nobody needs a steady hand.
 public struct Magnet: Sendable {
-    public var reach = 26.0 // points around a control from which it catches the pointer
+    public var reach = 16.0 // points around a control from which it catches the pointer
     static let hold = 1.6 // it lets go this much further out than it catches
     static let largest = 420.0 // bigger things need no help
     static let give = 0.22 // how much the pointer still moves inside a control it holds
@@ -33,7 +33,12 @@ public struct Magnet: Sendable {
 
     public mutating func reset() { caught = nil }
 
-    public mutating func pull(_ p: Point, to targets: [Target]) -> Point {
+    /// isChoosing: moving slowly. On the way past, nothing should catch.
+    public mutating func pull(_ p: Point, to targets: [Target], isChoosing: Bool = true) -> Point {
+        guard isChoosing else {
+            caught = nil
+            return p
+        }
         let near = targets.filter { max($0.box.width, $0.box.height) <= Self.largest && $0.box.distance(to: p) <= reach }
         // Nearest edge first. Inside several at once, the smallest is the one on top.
         let best = near.min { a, b in

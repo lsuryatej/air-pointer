@@ -27,10 +27,17 @@ public struct Hand: Sendable {
     }
 
     /// A fist, or a hand curling up as it is put down. In a pinch the other fingers
-    /// stay out: recorded ones reach 1.2 or more here, and curled hands under 0.95.
+    /// stay out: recorded ones reach 1.18 or more here, and most
+    /// fists under 1.
     func isCurled(pinching finger: Gestures.Finger) -> Bool {
         let others = finger == .index ? [(10, 12), (14, 16), (18, 20)] : [(6, 8), (14, 16), (18, 20)]
-        return others.filter { joint, tip in apart(points[tip], points[0]) > apart(points[joint], points[0]) }.count < 2
+        return others.filter { joint, tip in apart(points[tip], points[0]) > apart(points[joint], points[0]) * 1.1 }.count < 2
+    }
+
+    /// Held up, fingers above the knuckles and knuckles above the wrist. Hands on a
+    /// keyboard reach towards the camera and are not.
+    var isRaised: Bool {
+        points[0].y - anchor.y > 0.45 * size && anchor.y - min(points[12].y, points[16].y) > 0.35 * size
     }
 
     /// The least this many fingers, not counting the thumb, that point away from the wrist.

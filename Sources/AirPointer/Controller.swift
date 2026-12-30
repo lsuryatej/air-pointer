@@ -37,7 +37,6 @@ final class Controller: NSObject {
 
     static let rest = 1.0 // seconds to keep quiet after the trackpad or keyboard is used
     static let patience = 60.0 // seconds without a hand before the camera goes off
-    static let pagePerScreen = 1.5 // how far a page scrolls for a move across the whole screen
 
     override init() {
         super.init()
@@ -67,10 +66,25 @@ final class Controller: NSObject {
         guard state != .off else { return }
         perform(gestures.cancel())
         camera.stop()
+        camera.onJoints = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         state = .off
         if let reason { notice.say(reason, symbol: "video.slash") } else { notice.hide() }
+    }
+
+    /// Asks for each gesture in turn and saves what the camera made of it. The Mac is left alone.
+    func record() throws {
+        turnOff()
+        let recorder = Recorder()
+        recorder.onPrompt = { [weak self] in self?.notice.say($0, symbol: $1, for: nil) }
+        recorder.onEnd = { [weak self] saved in
+            self?.turnOff()
+            self?.notice.say(saved ? "Done. Your recording is saved on this Mac." : "The recording could not be saved.", symbol: saved ? "checkmark.circle" : "exclamationmark.triangle", for: 5)
+        }
+        camera.onJoints = { recorder.see($0, $1, $2) }
+        try camera.start(everyFrame: true)
+        state = .waiting
     }
 
     private func look(_ hand: Hand?, _ t: Double) {
@@ -81,6 +95,7 @@ final class Controller: NSObject {
         guard t > restUntil else { return }
         if state == .resting { state = .waiting }
         let steered = state == .steering
+        if !gestures.isActive { startFromPointer() }
         perform(gestures.update(hand, at: t))
         // Nothing else on screen says the camera is still on.
         if steered, state == .waiting { notice.say("Hold up an open hand", symbol: "hand.raised", for: 4) }
@@ -91,10 +106,6 @@ final class Controller: NSObject {
             switch action {
             case .appear:
                 notice.hide()
-                mouse.adopt()
-                goal = mouse.place
-                let at = NSEvent.mouseLocation
-                screen = NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) } ?? screen
                 overlay.show(on: screen)
                 magnet.reset()
                 state = .steering
@@ -107,10 +118,10 @@ final class Controller: NSObject {
                 mouse.press(clicks: clicks)
             case .drag(let p):
                 magnet.reset()
-                goal = onScreen(p)
+                goal = CGPoint(x: p.x, y: p.y)
                 isDragging = true
             case .release(let p, _):
-                if isDragging { goal = onScreen(p) }
+                if isDragging { goal = CGPoint(x: p.x, y: p.y) }
                 isDragging = false
                 mouse.move(to: goal)
                 mouse.release()
@@ -122,8 +133,7 @@ final class Controller: NSObject {
                 lastLook = 0
             case .scroll(let by):
                 magnet.reset()
-                let width = screen.frame.width * Self.pagePerScreen
-                mouse.scroll(x: by.x * width, y: by.y * screen.frame.height * Self.pagePerScreen)
+                mouse.scroll(x: by.x, y: by.y)
             case .vanish:
                 overlay.hide()
                 controls.forget()
@@ -139,14 +149,20 @@ final class Controller: NSObject {
         return CGRect(x: f.minX, y: NSScreen.screens[0].frame.maxY - f.maxY, width: f.width, height: f.height)
     }
 
-    private func onScreen(_ p: Point) -> CGPoint {
-        CGPoint(x: area.minX + p.x * (area.width - 1), y: area.minY + p.y * (area.height - 1))
+    /// The hand picks the pointer up from wherever it was left.
+    private func startFromPointer() {
+        mouse.adopt()
+        goal = mouse.place
+        let at = NSEvent.mouseLocation
+        screen = NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) } ?? screen
+        gestures.area = Box(x: area.minX, y: area.minY, width: area.width, height: area.height)
+        gestures.place = Point(goal.x, goal.y)
+        gestures.fit = Preferences.fit
     }
 
     private func snapped(_ p: Point) -> CGPoint {
-        let q = onScreen(p)
-        guard Preferences.snaps else { return q }
-        let pulled = magnet.pull(Point(q.x, q.y), to: controls.targets)
+        guard Preferences.snaps else { return CGPoint(x: p.x, y: p.y) }
+        let pulled = magnet.pull(p, to: controls.targets, isChoosing: gestures.isChoosing)
         return CGPoint(x: pulled.x, y: pulled.y)
     }
 
@@ -196,13 +212,14 @@ final class Controller: NSObject {
 enum Preferences {
     private static let store = UserDefaults.standard
 
-    static var fit: Fit {
-        get {
-            var fit = store.data(forKey: "fit").flatMap { try? JSONDecoder().decode(Fit.self, from: $0) } ?? Fit()
-            fit.ease()
-            return fit
-        }
-        set { store.set(try? JSONEncoder().encode(newValue), forKey: "fit") }
+    static var fit: Fit { Fit(pinch: pinch, speed: speed) }
+    static var pinch: Double {
+        get { store.object(forKey: "pinch") as? Double ?? Fit().pinch }
+        set { store.set(newValue, forKey: "pinch") }
+    }
+    static var speed: Double {
+        get { store.object(forKey: "speed") as? Double ?? 1 }
+        set { store.set(newValue, forKey: "speed") }
     }
     static var isSetUp: Bool {
         get { store.bool(forKey: "isSetUp") }

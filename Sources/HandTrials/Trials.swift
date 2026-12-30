@@ -27,16 +27,9 @@ public struct Person: Sendable {
     public var middlePinch: Double
     public var fit: Fit
 
-    static func fit(width: Double, height: Double, pinch: Double) -> Fit {
-        var f = Fit()
-        (f.left, f.right, f.top, f.bottom) = (0.6 - width / 2, 0.6 + width / 2, 0.34 - height / 2, 0.34 + height / 2)
-        f.pinch = pinch
-        f.ease()
-        return f
-    }
-    /// Shake, dip and pinches from the recordings; the area is a real one from setup.
-    public static let recorded = Person(name: "as recorded", shake: 0.0045, dip: 0.06, pinch: 0.12, pinchVaries: 0.03, middlePinch: 0.18, fit: fit(width: 0.54, height: 0.165, pinch: 0.18))
-    public static let shaky = Person(name: "shaky", shake: 0.009, dip: 0.12, pinch: 0.15, pinchVaries: 0.04, middlePinch: 0.2, fit: fit(width: 0.4, height: 0.15, pinch: 0.22))
+    /// Shake, dip and pinches from the recordings.
+    public static let recorded = Person(name: "as recorded", shake: 0.0045, dip: 0.06, pinch: 0.16, pinchVaries: 0.05, middlePinch: 0.2, fit: Fit(pinch: 0.3))
+    public static let shaky = Person(name: "shaky", shake: 0.009, dip: 0.12, pinch: 0.15, pinchVaries: 0.04, middlePinch: 0.2, fit: Fit(pinch: 0.3))
     public static let all = [recorded, shaky]
 }
 
@@ -58,11 +51,17 @@ public struct Trial {
     private var knuckles = Point(0.6, 0.34)
     private var tremor = Point.zero
     private var isDragging = false
+    private var hidden = false
+    private var follower = Follower()
+    private var velocity = Point.zero
+    /// How far the hand has gone from where it began, in hand sizes.
+    public private(set) var reach = 0.0
 
     public init(_ person: Person, seed: UInt64) {
         self.person = person
         dice = Dice(seed: seed &* 7919 &+ 13)
         gestures = Gestures(fit: person.fit)
+        pointer = gestures.place
     }
 
     enum Shape { case open, pinch(Gestures.Finger, Double), curled(Double) }
@@ -96,49 +95,56 @@ public struct Trial {
             }
         }
         let middle = (p[5] + p[9] + p[13] + p[17]) / 4
-        let hand = Hand(points: p.map { q in
+        let points = p.map { q in
             let misread = Point(dice.bell(person.shake), dice.bell(person.shake))
             return knuckles + (q - middle + tremor + Point(0, dipped) + misread) * Self.size
-        })
-        for action in gestures.update(dice.roll() < 0.01 ? nil : hand, at: t) { obey(action) }
+        }
+        // Fingers that touch hide each other, for several frames at a time.
+        if case .pinch(_, let share) = shape, share > 0.5 { hidden = dice.roll() < (hidden ? 0.8 : 0.12) } else { hidden = false }
+        var sure = [Double](repeating: 1, count: 21)
+        if hidden { for i in [3, 4, 7, 8, 11, 12] { sure[i] = 0.1 } }
+        let hand = dice.roll() < 0.01 ? nil : follower.follow(points, sure: sure, at: t)
+        for action in gestures.update(hand, at: t) { obey(action) }
     }
 
     private mutating func obey(_ action: Action) {
-        func place(_ p: Point) -> Point { magnet.pull(p * Self.screen, to: controls) }
+        func place(_ p: Point) -> Point { magnet.pull(p, to: controls, isChoosing: gestures.isChoosing) }
         switch action {
         case .appear, .vanish: magnet.reset()
         case .move(let p): pointer = place(p)
         case .press(let p, let clicks): pointer = place(p); downs.append((pointer, clicks))
-        case .drag(let p): magnet.reset(); isDragging = true; pointer = p * Self.screen
-        case .release(let p, _): if isDragging { pointer = p * Self.screen }; isDragging = false; ups.append(pointer)
+        case .drag(let p): magnet.reset(); isDragging = true; pointer = p
+        case .release(let p, _): if isDragging { pointer = p }; isDragging = false; ups.append(pointer)
         case .secondaryClick(let p): pointer = place(p); menus.append(pointer)
-        case .scroll(let by): magnet.reset(); scrolled += by.y * Self.screen.y * 1.5
+        case .scroll(let by): magnet.reset(); scrolled += by.y
         }
     }
 
     public mutating func arrive() { for _ in 0..<20 { show(.open) } }
 
-    /// Goes to a place on screen the way people do: one quick move, then small
-    /// corrections by eye, which lag about 0.2 seconds behind.
-    mutating func go(to goal: Point, holding shape: Shape = .open, frames: Int = 40) {
-        let f = person.fit, area = Point(f.right - f.left, f.bottom - f.top)
-        let from = knuckles
-        let far = (goal - pointer) / Self.screen * area
-        let aimed = from + far * (1 + dice.bell(0.08))
-        for i in 1...12 {
-            let s = Double(i) / 12
-            knuckles = from + (aimed - from) * (s * s * s * (10 - 15 * s + 6 * s * s))
-            show(shape)
-        }
-        var seen = [Point](repeating: pointer, count: 6)
+    /// Goes to a place on screen the way people do, by eye: they see the pointer about
+    /// 0.17 seconds late, go fast while it is far and slow down as it gets near.
+    mutating func go(to goal: Point, holding shape: Shape = .open, frames: Int = 60) {
+        var seen = [Point](repeating: pointer, count: 5)
         for _ in 0..<frames {
             seen.append(pointer)
-            knuckles += (goal - seen[seen.count - 7]) / Self.screen * area * 0.12
+            let left = goal - seen[seen.count - 5], far = apart(left, .zero)
+            // The hand speed that would close the distance in about a third of a second.
+            var speed = 0.0
+            while speed < 4.5, speed * Gestures.gain(speed) < far * 2.8 { speed += 0.05 }
+            if far < 7 { speed = 0 }
+            let want = far > 0 ? left / far * speed * (1 + dice.bell(0.12)) : .zero
+            velocity += (want - velocity) * 0.45
+            nudge(velocity / 30 * Self.size)
             show(shape)
         }
+        velocity = .zero
     }
 
-    mutating func nudge(_ by: Point) { knuckles += by }
+    mutating func nudge(_ by: Point) {
+        knuckles += by
+        reach = max(reach, apart(knuckles, Point(0.6, 0.34)) / Self.size)
+    }
     mutating func press(_ finger: Gestures.Finger, hold: Int = 3) {
         person.pinch = max(0.02, person.pinch + dice.bell(person.pinchVaries))
         for s in [0.3, 0.7, 1.0] { show(.pinch(finger, s)) }
@@ -158,6 +164,7 @@ public enum Task: String, CaseIterable, Sendable {
     case drag = "drag to within 30 points"
     case scroll = "scroll a page, no clicks"
     case menu = "right-click a 60 x 28 item"
+    case cross = "cross the whole screen in 1.5 s"
     case lower = "put the hand down, no clicks"
     case rest = "hold still for 5 seconds, no clicks"
 
@@ -212,6 +219,12 @@ public enum Task: String, CaseIterable, Sendable {
             x.open(.middle)
             guard let m = x.menus.first else { return x.downs.isEmpty ? (x.scrolled != 0 ? "scrolled instead" : "pinch not seen") : "clicked instead" }
             return on(m) ? nil : "clicked beside it"
+        case .cross:
+            x.controls = []
+            x.go(to: Point(30, goal.y), frames: 90)
+            let far = Point(1480, 982 - goal.y)
+            x.go(to: far, frames: 45)
+            return apart(x.pointer, far) < 40 ? x.reach > 3 ? "had to reach too far" : nil : "not there yet"
         case .lower:
             x.go(to: goal)
             for i in 1...15 {
@@ -227,7 +240,7 @@ public enum Task: String, CaseIterable, Sendable {
     }
 
     /// The share that goes right, and how often each thing goes wrong.
-    public func run(_ person: Person, times: Int = 300) -> (right: Double, wrong: [String: Double]) {
+    public func run(_ person: Person, times: Int = 200) -> (right: Double, wrong: [String: Double]) {
         var wrong: [String: Double] = [:]
         for i in 0..<times { if let why = attempt(person, seed: UInt64(i + 1)) { wrong[why, default: 0] += 1 / Double(times) } }
         return (1 - wrong.values.reduce(0, +), wrong)

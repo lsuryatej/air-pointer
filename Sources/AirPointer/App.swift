@@ -46,7 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         add("Snap to Buttons", nil, #selector(toggleSnap), on: Preferences.snaps)
         add("Turn Off When No Hand Is Seen", nil, #selector(togglePatience), on: Preferences.turnsOffAlone)
         menu.addItem(.separator())
+        let speeds = menu.addItem(withTitle: "Pointer Speed", action: nil, keyEquivalent: "")
+        speeds.submenu = NSMenu()
+        for (name, speed) in [("Slow", 0.65), ("Normal", 1.0), ("Fast", 1.5)] {
+            let i = speeds.submenu!.addItem(withTitle: name, action: #selector(setSpeed), keyEquivalent: "")
+            (i.target, i.representedObject, i.state) = (self, speed, Preferences.speed == speed ? .on : .off)
+        }
+        menu.addItem(.separator())
         add("Set Up and Practice…", "hand.raised", #selector(openSetup))
+        add("Record My Hand for a Minute…", "record.circle", #selector(record))
         add("About Air Pointer", nil, #selector(about))
         menu.addItem(.separator())
         add("Quit Air Pointer", nil, #selector(quit), key: "q")
@@ -64,6 +72,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         do { try controller.turnOn() } catch { complain(error) }
     }
 
+    @objc private func setSpeed(_ item: NSMenuItem) { Preferences.speed = item.representedObject as? Double ?? 1 }
+    @objc private func record() {
+        guard Camera.isAllowed else { return openSetup() }
+        let alert = NSAlert()
+        alert.messageText = "Record Your Hand for a Minute?"
+        alert.informativeText = "Messages at the top of the screen ask for each gesture in turn, and nothing on your Mac moves. Only the positions of your finger joints are saved, on this Mac. No pictures are kept."
+        alert.addButton(withTitle: "Record")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        window?.close()
+        do { try controller.record() } catch { complain(error) }
+    }
     @objc private func toggleSnap() { Preferences.snaps.toggle() }
     @objc private func togglePatience() { Preferences.turnsOffAlone.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -74,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func complain(_ error: Error) {
         let alert = NSAlert()
-        alert.messageText = "The camera could not start"
+        alert.messageText = "The Camera Could Not Start"
         alert.informativeText = (error as? Camera.Problem) == .missing ? "No camera was found. Connect one and try again." : "Allow Air Pointer in System Settings, under Privacy & Security, then Camera. If it is already allowed, close other apps that use the camera."
         NSApp.activate()
         alert.runModal()

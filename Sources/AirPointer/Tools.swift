@@ -38,7 +38,7 @@ enum Tools: String {
             let shift = CGAffineTransform(translationX: 6 * sin(Double(i) / 9), y: 0).scaledBy(x: fill, y: fill)
             context.render(CIImage(cgImage: image).transformed(by: shift), to: picture)
             let t = CACurrentMediaTime()
-            if finder.find(VNImageRequestHandler(cvPixelBuffer: picture), ratio: 0.75) != nil { seen += 1 }
+            if finder.find(VNImageRequestHandler(cvPixelBuffer: picture), ratio: 0.75, at: t).hand != nil { seen += 1 }
             times.append((CACurrentMediaTime() - t) * 1000)
             Thread.sleep(until: Date(timeIntervalSinceNow: max(0, began + Double(i + 1) / 30 - CACurrentMediaTime())))
         }
@@ -70,34 +70,54 @@ enum Tools: String {
             for seen in request.results ?? [] {
                 let (points, sure) = HandFinder.points(of: seen, ratio: Double(image.height) / Double(image.width))
                 guard let hand = Hand(points: points) else { continue }
-                print(String(format: "  [sure of %d, open %d, size %.2f, first %.2f, middle %.2f]", sure, hand.openFingers, hand.size, apart(points[4], points[8]) / hand.size, apart(points[4], points[12]) / hand.size), terminator: "")
+                print(String(format: "  [sure of %d, open %d, size %.2f, first %.2f, middle %.2f]", sure.count { $0 > 0.3 }, hand.openFingers, hand.size, apart(points[4], points[8]) / hand.size, apart(points[4], points[12]) / hand.size), terminator: "")
             }
             print()
         }
     }
 
+    /// Plays a recording back through the gestures and says what each part led to.
     private func replay(_ path: String) {
-        struct Recording: Decodable { struct Frame: Decodable { var t: Double, drill: String, rep: Int?, phase: String, hands: [[[Double]]] }; var frames: [Frame] }
-        guard let data = FileManager.default.contents(atPath: path), let r = try? JSONDecoder().decode(Recording.self, from: data) else { return print("cannot read \(path)") }
-        var gestures = Gestures(fit: { var f = Fit(); (f.left, f.right, f.top, f.bottom) = (0, 1, 0, 0.5625); return f }())
-        var asked: Set<String> = [], pressed: [String: Int] = [:], still: [Double] = [], last: Point?
-        for f in r.frames {
-            let hand = f.hands.first.flatMap { Hand(points: $0.map { Point($0[0], $0[1]) }) }
-            let key = "\(f.drill)"
-            if f.phase == "close" || f.phase == "grab" { asked.insert("\(key)/\(f.rep ?? 0)") }
-            for a in gestures.update(hand, at: f.t / 1000) {
-                if case .press = a { pressed[f.phase == "intro" ? "between drills" : key, default: 0] += 1 }
-                if case .move(let p) = a {
-                    if f.phase == "intro", let last { still.append(apart(p, last)) }
-                    last = p
+        guard let data = FileManager.default.contents(atPath: path) else { return print("cannot read \(path)") }
+        struct Web: Decodable { struct Frame: Decodable { var t: Double, drill: String, rep: Int?, phase: String, hands: [[[Double]]] }; var frames: [Frame] }
+        var frames: [(t: Double, part: String, hand: Hand?)] = []
+        if let r = try? JSONDecoder().decode(Recorder.Recording.self, from: data) {
+            var follower = Follower()
+            for f in r.frames {
+                let j = stride(from: 0, to: f.joints.count, by: 3)
+                let hand = follower.follow(j.map { Point(f.joints[$0], f.joints[$0 + 1]) }, sure: j.map { f.joints[$0 + 2] }, at: f.t)
+                frames.append((f.t, "\(f.part) \(f.time + 1)", hand))
+            }
+        } else if let r = try? JSONDecoder().decode(Web.self, from: data) {
+            for f in r.frames {
+                let hand = f.hands.first.flatMap { Hand(points: $0.map { Point($0[0], $0[1]) }) }
+                frames.append((f.t / 1000, f.phase == "intro" ? "before \(f.drill)" : f.drill, hand))
+            }
+        } else { return print("not a recording") }
+        var gestures = Gestures(fit: Preferences.fit), order: [String] = [], said: [String: [String: Double]] = [:]
+        for f in frames {
+            if said[f.part] == nil { order.append(f.part); said[f.part] = [:] }
+            func add(_ what: String, _ n: Double = 1) { said[f.part]![what, default: 0] += n }
+            add("frames")
+            if f.hand != nil { add("hand") }
+            let before = gestures.place
+            for a in gestures.update(f.hand, at: f.t) {
+                switch a {
+                case .press(_, let clicks): add(clicks > 1 ? "double-clicks" : "clicks")
+                case .drag: add("dragged", apart(before, gestures.place))
+                case .move: add("moved", apart(before, gestures.place))
+                case .secondaryClick: add("right-clicks")
+                case .scroll(let by): add("scrolled", apart(by, .zero))
+                case .vanish: add("lost")
+                default: break
                 }
             }
         }
-        let wanted = Dictionary(grouping: asked) { String($0.split(separator: "/")[0]) }.mapValues(\.count)
-        for (k, n) in wanted.sorted(by: { $0.key < $1.key }) { print("\(k): asked for \(n) pinches, saw \(pressed[k] ?? 0)") }
-        print("between drills, when no pinch was asked for: \(pressed["between drills"] ?? 0)")
-        still.sort()
-        if !still.isEmpty { print(String(format: "resting hand: pointer moves %.4f of the frame per frame, typically", still[still.count / 2])) }
+        for part in order {
+            let v = said[part]!
+            let rest = v.filter { !["frames", "hand"].contains($0.key) }.sorted { $0.key < $1.key }.map { "\($0.key) \(Int($0.value))" }.joined(separator: ", ")
+            print(part.padding(toLength: 22, withPad: " ", startingAt: 0) + "hand seen \(Int(100 * (v["hand"] ?? 0) / v["frames"]!))%  " + rest)
+        }
     }
 
     @MainActor private func snapshots(_ folder: String) {
@@ -121,9 +141,9 @@ enum Tools: String {
             m.step = step
             m.canUseCamera = true
             m.hand = .posed(at: Point(0.52, 0.66), size: 0.27, pinching: step == .pinch ? .index : nil)
-            (m.covered, m.pinches, m.learned) = (0.6, 2, [.point, .click])
+            (m.pinches, m.learned) = (2, [.point, .click])
             m.pinched = step == .pinch ? .index : nil
-            if step == .practice { (m.fit, m.hand) = (Fit(), .posed(at: Point(0.47, 0.52), size: 0.2)) }
+            if step == .practice { m.hand = .posed(at: Point(0.47, 0.56), size: 0.24) }
             for dark in [false, true] {
                 save(SetupView(model: m, allowCamera: {}, allowControl: {}, finish: {}).background(Color(nsColor: .windowBackgroundColor)), "setup-\(step.rawValue + 1)-\(dark ? "dark" : "light")", dark: dark)
             }

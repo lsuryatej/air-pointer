@@ -17,30 +17,34 @@ final class HandFinder {
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
     private var last: Point?
+    private var follower = Follower()
 
-    /// Where the joints are, mirrored, and how many of them were really seen.
-    static func points(of seen: VNHumanHandPoseObservation, ratio: Double) -> ([Point], sure: Int) {
+    /// Where the joints are, mirrored, and how sure the model is of each.
+    static func points(of seen: VNHumanHandPoseObservation, ratio: Double) -> ([Point], sure: [Double]) {
         let all = (try? seen.recognizedPoints(.all)) ?? [:]
         let found = joints.map { all[$0] }
-        return (found.map { $0.map { Point(1 - $0.location.x, (1 - $0.location.y) * ratio) } ?? .zero }, found.count { ($0?.confidence ?? 0) > 0.3 })
+        return (found.map { $0.map { Point(1 - $0.location.x, (1 - $0.location.y) * ratio) } ?? .zero }, found.map { Double($0?.confidence ?? 0) })
     }
 
-    func find(_ handler: VNImageRequestHandler, ratio: Double) -> Hand? {
+    func find(_ handler: VNImageRequestHandler, ratio: Double, at t: Double) -> (hand: Hand?, points: [Point], sure: [Double]) {
         try? handler.perform([request])
-        let hands = (request.results ?? []).compactMap { seen -> Hand? in
-            guard seen.confidence > 0.5 else { return nil }
+        let hands = (request.results ?? []).filter { $0.confidence > 0.3 }.compactMap { seen -> (hand: Hand, sure: [Double])? in
             let (points, sure) = Self.points(of: seen, ratio: ratio)
-            // Guessed joints make a hand jump about, so a mostly hidden hand is no hand.
-            return sure >= 17 ? Hand(points: points) : nil
+            return Hand(points: points).map { ($0, sure) }
         }
         // Stay with the same hand. Otherwise take the nearest one.
-        let hand: Hand? = if let last {
-            hands.min { (a: Hand, b: Hand) -> Bool in apart(a.anchor, last) < apart(b.anchor, last) }
+        let best = if let last {
+            hands.min { a, b in apart(a.hand.anchor, last) < apart(b.hand.anchor, last) }
         } else {
-            hands.max { (a: Hand, b: Hand) -> Bool in a.size < b.size }
+            hands.max { a, b in a.hand.size < b.hand.size }
         }
-        last = hand?.anchor
-        return hand
+        guard let best else {
+            last = nil
+            return (nil, [], [])
+        }
+        let whole = follower.follow(best.hand.points, sure: best.sure, at: t)
+        last = whole?.anchor
+        return (whole, best.hand.points, best.sure)
     }
 }
 
@@ -49,6 +53,8 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     /// Called on the main thread for every frame looked at.
     var onHand: ((Hand?, Double) -> Void)?
+    /// While set, gets every joint as the model gave it. Used for recordings.
+    var onJoints: (([Point], [Double], Double) -> Void)?
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "air-pointer.camera", qos: .userInteractive)
     // Starting and stopping wait for the camera, so they never share a queue with its pictures.
@@ -57,13 +63,18 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var isReady = false
     private var lastSeen = 0.0
     private var count = 0
+    private var isPatient = true
 
     static var isAllowed: Bool { AVCaptureDevice.authorizationStatus(for: .video) == .authorized }
 
-    func start() throws {
+    /// everyFrame: also while no hand is in view.
+    func start(everyFrame: Bool = false) throws {
         guard Self.isAllowed else { throw Problem.blocked }
         if !isReady { try prepare() }
-        queue.async { self.lastSeen = CACurrentMediaTime() }
+        queue.async {
+            self.lastSeen = CACurrentMediaTime()
+            self.isPatient = !everyFrame
+        }
         power.async { self.session.startRunning() }
     }
 
@@ -98,11 +109,13 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let t = CACurrentMediaTime()
         count += 1
         // With no hand about, five looks a second are plenty.
-        if t - lastSeen > 3, count % 6 != 0 { return }
+        if isPatient, t - lastSeen > 3, count % 6 != 0 { return }
         guard let image = CMSampleBufferGetImageBuffer(buffer) else { return }
         let ratio = Double(CVPixelBufferGetHeight(image)) / Double(CVPixelBufferGetWidth(image))
-        let hand = finder.find(VNImageRequestHandler(cvPixelBuffer: image), ratio: ratio)
+        let (hand, points, sure) = finder.find(VNImageRequestHandler(cvPixelBuffer: image), ratio: ratio, at: t)
         if hand != nil { lastSeen = t }
-        DispatchQueue.main.async { self.onHand?(hand, t) }
+        DispatchQueue.main.async {
+            if let onJoints = self.onJoints { onJoints(points, sure, t) } else { self.onHand?(hand, t) }
+        }
     }
 }

@@ -22,6 +22,7 @@ targets:
         PRODUCT_NAME: Air Pointer
         PRODUCT_MODULE_NAME: AirPointerWatch
         PRODUCT_BUNDLE_IDENTIFIER: io.github.lsuryatej.air-pointer.watch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "4"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_WKApplication: YES

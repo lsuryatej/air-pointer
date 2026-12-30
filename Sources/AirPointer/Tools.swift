@@ -155,18 +155,21 @@ enum Tools: String {
             }
         }
         save(Icon(), "icon", scale: 1)
+        save(Icon(isFull: true), "watch-icon", scale: 1) // the watch cuts out the circle itself
     }
 }
 
 /// The app icon: a line-drawn hand, pinching, on a deep blue field.
 private struct Icon: View {
+    var isFull = false
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 186, style: .continuous)
+            RoundedRectangle(cornerRadius: isFull ? 0 : 186, style: .continuous)
                 .fill(LinearGradient(colors: [Color(red: 0.24, green: 0.52, blue: 0.62), Color(red: 0.10, green: 0.27, blue: 0.38)], startPoint: .top, endPoint: .bottom))
             LineHand(hand: .posed(at: Point(0.55, 0.88), size: 0.36, isPinching: true), frame: CGRect(x: 0, y: 0, width: 1, height: 1), isPinched: true, ink: .white, dot: Color(red: 0.93, green: 0.42, blue: 0.22), weight: 26, isIcon: true)
         }
         .frame(width: 824, height: 824)
+        .scaleEffect(isFull ? 1024 / 824 : 1)
         .padding(100)
     }
 }

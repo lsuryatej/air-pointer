@@ -14,7 +14,7 @@ import WatchKit
                 case .bluetoothOff: Note(title: "Bluetooth Is Off", said: "Turn it on in Settings, and allow Air Pointer to use it.")
                 case .comparing(let code): Note(title: code, said: "If your Mac shows the same number, click Allow there.")
                 case .refused:
-                    Note(title: "Not Allowed", said: "The Mac turned this watch away.") {
+                    Note(title: "Not Allowed", said: "To try again, turn Use Apple Watch as Remote off and on in Air Pointer’s menu on the Mac.") {
                         Button("Try Again") { remote.tryAgain() }
                     }
                 }
@@ -47,6 +47,7 @@ private struct Pad: View {
     var remote: Remote
     @State private var crown = 0.0
     @State private var isShowingSettings = false
+    @FocusState private var hasCrown: Bool // it only turns for whatever has the focus
     @State private var finger: (at: CGPoint, start: CGPoint, isHeld: Bool, hasMoved: Bool)?
     @State private var hold: Task<Void, Never>?
 
@@ -70,6 +71,9 @@ private struct Pad: View {
                 .gesture(touch(in: g.size.width))
             }
             .focusable()
+            .focused($hasCrown)
+            .onAppear { hasCrown = true }
+            .onChange(of: isShowingSettings) { hasCrown = !isShowingSettings }
             .digitalCrownRotation($crown, from: -1_000_000, through: 1_000_000, sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: false)
             .onChange(of: crown) { before, now in remote.turnCrown(by: (before - now) * 6) }
             .toolbar {

@@ -61,14 +61,19 @@ final class WatchReceiver: NSObject, CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
-        for r in requests {
-            if refused.contains(r.central.identifier) { continue }
-            // Once a watch is in use, nobody else gets to interrupt it.
-            if state == .connected, let watch, watch.identifier != r.central.identifier { continue }
-            watch = r.central
-            if let data = r.value { handle(end.receive(data)) }
+        guard let first = requests.first else { return }
+        // All of one call comes from one device.
+        let from = first.central
+        defer { radio?.respond(to: first, withResult: .success) }
+        if refused.contains(from.identifier) {
+            // So its screen says why nothing happens.
+            radio?.updateValue(MacEnd.refusal, for: toWatch, onSubscribedCentrals: [from])
+            return
         }
-        if let first = requests.first { radio?.respond(to: first, withResult: .success) }
+        // Once a watch is in use, nobody else gets to interrupt it.
+        if state == .connected, let watch, watch.identifier != from.identifier { return }
+        watch = from
+        for data in Air.joined(requests.compactMap { r in r.value.map { (r.offset, $0) } }) { handle(end.receive(data)) }
     }
 
     func peripheralManager(_: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom _: CBCharacteristic) {

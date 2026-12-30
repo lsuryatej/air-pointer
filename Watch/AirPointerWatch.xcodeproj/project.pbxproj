@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1D2E0673006E57DD1E2B1F50 /* Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5383744A74FE4AE6070069 /* Remote.swift */; };
 		6170D93F2AE44F539F6C69C0 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = B161BC130F7909AC09AF8EB8 /* Keychain.swift */; };
+		94302FD4AF08E08CC5F402BF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7248A4C399067E3D0D12E1E7 /* Assets.xcassets */; };
 		D664A0A4EC7A3C3753EC4B71 /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6CE70E0C65B92D93011B1D /* Message.swift */; };
 		E183EB28C9744638677D07EA /* WristAim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5950D20A985EB6E2436D303A /* WristAim.swift */; };
 		E91F3F5E3D7AC2F0C616992C /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92B10E20AE62201FE0502C80 /* Pairing.swift */; };
@@ -20,6 +21,7 @@
 		2A55AC045FCB1CC8C1E84735 /* AirPointerWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AirPointerWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B5383744A74FE4AE6070069 /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Remote.swift; sourceTree = "<group>"; };
 		5950D20A985EB6E2436D303A /* WristAim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WristAim.swift; sourceTree = "<group>"; };
+		7248A4C399067E3D0D12E1E7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		92B10E20AE62201FE0502C80 /* Pairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pairing.swift; sourceTree = "<group>"; };
 		B161BC130F7909AC09AF8EB8 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		BF6CE70E0C65B92D93011B1D /* Message.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Message.swift; sourceTree = "<group>"; };
@@ -47,6 +49,7 @@
 			isa = PBXGroup;
 			children = (
 				06221B24F893491FDBB68BF8 /* AirPointerWatchApp.swift */,
+				7248A4C399067E3D0D12E1E7 /* Assets.xcassets */,
 				4B5383744A74FE4AE6070069 /* Remote.swift */,
 			);
 			path = AirPointerWatch;
@@ -89,6 +92,7 @@
 			buildConfigurationList = 6C25F9CACB84070148E94D79 /* Build configuration list for PBXNativeTarget "AirPointerWatch" */;
 			buildPhases = (
 				66A41EC424F3F2CB5AF0D143 /* Sources */,
+				1586BE2E90F592ABF9CFD544 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -133,6 +137,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1586BE2E90F592ABF9CFD544 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				94302FD4AF08E08CC5F402BF /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		66A41EC424F3F2CB5AF0D143 /* Sources */ = {

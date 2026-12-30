@@ -10,7 +10,9 @@ A free Apple account is enough. The app then stops opening after 7 days, and nee
 1. On the Mac, choose Use Apple Watch as Remote in Air Pointer's menu, and allow Bluetooth.
 2. Open `Watch/AirPointerWatch.xcodeproj` in Xcode. Under Signing & Capabilities, choose your team.
    If the bundle identifier is taken, change its first part to something of your own.
-3. On the watch, turn on Settings, Privacy & Security, Developer Mode. It restarts.
+3. Connect your iPhone to the Mac, and open Window, Devices and Simulators in Xcode. Keep the
+   watch unlocked and near, and trust the Mac on it if it asks. Then turn on Settings, Privacy
+   & Security, Developer Mode on the watch, which only appears now. The watch restarts.
 4. Choose your watch at the top of the Xcode window and press Run.
 5. The watch shows a number. If the Mac shows the same one, click Allow. This is only needed once.
 

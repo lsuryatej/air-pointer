@@ -12,6 +12,13 @@ public enum Air {
     public static let service = "7D1C6B52-3E0B-4B8E-9C1A-5A1F0E7C2D10"
     public static let toMac = "7D1C6B52-3E0B-4B8E-9C1A-5A1F0E7C2D11"
     public static let toWatch = "7D1C6B52-3E0B-4B8E-9C1A-5A1F0E7C2D12"
+
+    /// Bluetooth may cut a long message into pieces that say where they belong.
+    public static func joined(_ pieces: [(offset: Int, data: Data)]) -> [Data] {
+        pieces.reduce(into: []) { whole, piece in
+            if piece.offset > 0, let last = whole.last, last.count == piece.offset { whole[whole.count - 1] = last + piece.data } else { whole.append(piece.data) }
+        }
+    }
 }
 
 private enum Kind { static let sealed: UInt8 = 1, hello: UInt8 = 0x10, promise: UInt8 = 0x11, reveal: UInt8 = 0x12, unknown: UInt8 = 0x20, key: UInt8 = 0x21, ready: UInt8 = 0x22, refused: UInt8 = 0x23 }
@@ -97,6 +104,9 @@ public struct MacEnd {
         case ready
         case message(Message)
     }
+
+    /// What to send a watch that was turned away.
+    public static let refusal = Data([Kind.refused])
 
     private let known: (Data) -> Data?
     private let mine = Curve25519.KeyAgreement.PrivateKey()

@@ -28,6 +28,11 @@ private struct Pair {
     #expect(Message(bytes: Data([1, 2])) == nil && Message(bytes: Data()) == nil)
 }
 
+@Test func aMessageInPiecesIsPutBackTogether() {
+    let a = Data([1, 2, 3]), b = Data([4, 5]), c = Data([9])
+    #expect(Air.joined([(0, a), (3, b), (0, c)]) == [a + b, c])
+}
+
 @Test func aNewWatchIsLetInOnceAndRemembered() throws {
     var p = Pair(watch: WatchEnd(), mac: MacEnd { _ in nil })
     p.connect()

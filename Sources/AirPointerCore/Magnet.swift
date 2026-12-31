@@ -26,6 +26,9 @@ public struct Target: Equatable, Sendable {
 /// Pulls the pointer onto the control it is nearly on, so nobody needs a steady hand.
 public struct Magnet: Sendable {
     public var reach = 16.0 // points around a control from which it catches the pointer
+    /// Hand sizes a second. Slower than the first it catches, and once caught it holds up to the
+    /// second. With one limit for both, the recorded hand jumped on and off things.
+    static let catches = 0.9, holds = 1.3
     static let hold = 1.6 // it lets go this much further out than it catches
     static let largest = 420.0 // bigger things need no help
     static let give = 0.22 // how much the pointer still moves inside a control it holds
@@ -35,9 +38,9 @@ public struct Magnet: Sendable {
 
     public mutating func reset() { caught = nil }
 
-    /// isChoosing: moving slowly. On the way past, nothing should catch.
-    public mutating func pull(_ p: Point, to targets: [Target], isChoosing: Bool = true) -> Point {
-        guard isChoosing else {
+    /// speed: of the hand, in hand sizes a second. On the way past, nothing should catch.
+    public mutating func pull(_ p: Point, to targets: [Target], speed: Double = 0) -> Point {
+        guard speed < (caught == nil ? Self.catches : Self.holds) else {
             caught = nil
             return p
         }

@@ -17,6 +17,7 @@ final class Controller: NSObject {
     private let mouse = Mouse()
     private let overlay = Overlay()
     private let notice = Notice()
+    private let view = CameraView()
     private var gestures = Gestures()
     private var magnet = Magnet()
     private var scroller = Scroller()
@@ -71,6 +72,7 @@ final class Controller: NSObject {
         lastHand = CACurrentMediaTime()
         state = .waiting
         guard listener == nil else { return }
+        if Preferences.showsCamera { view.show(camera.session, on: screen) }
         notice.say("Hold up an open hand", symbol: "hand.raised", for: nil)
         watchForRealInput()
     }
@@ -80,10 +82,16 @@ final class Controller: NSObject {
         perform(gestures.cancel())
         camera.stop()
         camera.record(to: nil)
+        view.hide()
         isCameraOn = false
         stopWatchingForRealInput()
         state = .off
         if let reason { notice.say(reason, symbol: "video.slash") } else { notice.hide() }
+    }
+
+    func showCamera(_ on: Bool) {
+        Preferences.showsCamera = on
+        if on, isCameraOn, listener == nil { view.show(camera.session, on: screen) } else { view.hide() }
     }
 
     func record(to film: Film?) { camera.record(to: film) }
@@ -115,6 +123,7 @@ final class Controller: NSObject {
         if let listener { return listener(hand, seen, t) }
         if hand != nil { lastHand = t }
         if Preferences.turnsOffAlone, t - lastHand > Self.patience { return turnOff(because: "Camera off. No hand for a minute.") }
+        view.see(hand, isPinched: gestures.touch != .none, said: hand == nil ? "No hand in view" : t <= restUntil ? "Resting" : gestures.isActive ? nil : "Hold up an open hand")
         guard t > restUntil, !remote.isActive else { return }
         if state == .resting { state = .waiting }
         let steered = state == .steering
@@ -204,7 +213,7 @@ final class Controller: NSObject {
 
     private func snapped(_ p: Point) -> Point {
         guard Preferences.snaps else { return p }
-        return magnet.pull(p, to: controls.targets, isChoosing: remote.isActive ? remote.isChoosing : gestures.isChoosing)
+        return magnet.pull(p, to: controls.targets, speed: remote.isActive ? remote.speed : gestures.speed)
     }
 
     // The camera gives 30 places a second. The screen shows more, so glide between them.
@@ -230,6 +239,7 @@ final class Controller: NSObject {
         scroller.tick(after: dt).forEach(mouse.scroll)
         let p = glide.step(to: now, after: dt)
         mouse.move(to: CGPoint(x: p.x, y: p.y))
+        view.avoid(NSEvent.mouseLocation, on: screen)
         let target = magnet.caught.flatMap { $0.free ? nil : $0.box }
         if remote.isActive {
             overlay.draw(place: mouse.place, target: target, closeness: remote.touch == .none ? 0 : 1, touch: remote.touch, patience: 0, isSideways: false, isVisible: true, after: dt)
@@ -291,6 +301,10 @@ enum Preferences {
     static var snaps: Bool {
         get { store.object(forKey: "snaps") as? Bool ?? true }
         set { store.set(newValue, forKey: "snaps") }
+    }
+    static var showsCamera: Bool {
+        get { store.object(forKey: "showsCamera") as? Bool ?? true }
+        set { store.set(newValue, forKey: "showsCamera") }
     }
     static var turnsOffAlone: Bool {
         get { store.object(forKey: "turnsOffAlone") as? Bool ?? true }

@@ -228,8 +228,22 @@ struct Stage: View {
                 Text(said).font(.system(size: 26, weight: .semibold)).padding(.top, 8)
                 Spacer()
             }
+            if !test.part.isCued { seen }
         }
         .clipped()
+    }
+
+    /// The hand as it is seen, small above everything there is to click.
+    private var seen: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9).fill(.quaternary.opacity(0.5))
+            if let hand = test.hand { LineHand(hand: hand, isPinched: test.touch != .none, weight: 1) } else { Image(systemName: "hand.raised.slash").foregroundStyle(.secondary) }
+        }
+        .frame(width: 104, height: 104 * Picture.ratio)
+        .clipShape(.rect(cornerRadius: 9))
+        .padding(.trailing, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .accessibilityHidden(true)
     }
 
     /// Two dots that meet, and the hand as it is seen.
@@ -245,7 +259,7 @@ struct Stage: View {
                 RoundedRectangle(cornerRadius: 16).fill(.quaternary.opacity(0.5))
                 if let hand = test.hand { LineHand(hand: hand, isPinched: test.asked) } else { Label("No hand in view", systemImage: "hand.raised").font(.title3).foregroundStyle(.secondary) }
             }
-            .frame(width: 360, height: 270)
+            .frame(width: 400, height: 400 * Picture.ratio)
             .clipShape(.rect(cornerRadius: 16))
         }
     }

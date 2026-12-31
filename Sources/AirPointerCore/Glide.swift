@@ -22,10 +22,10 @@ public struct Spring<V: SIMD>: Sendable where V.Scalar == Double, V: Sendable {
 
 /// Carries the pointer from one camera picture to the next. The camera gives 30 places a
 /// second and the screen shows 120. Closing a share of the distance each time, as the first
-/// versions did, speeds up and slows down 30 times a second. On a recorded hand this is four
-/// times smoother, and trails it by 28 ms instead of 36.
+/// versions did, speeds up and slows down 30 times a second. This is far smoother. How far it
+/// looks ahead trades that for speed: at 0.8 it trails the recorded hand by 30 ms, at 0.5 by 43.
 public struct Glide: Sendable {
-    static let lead = 0.5 // of the way to where the hand would be by now
+    static let lead = 0.8 // of the way to where the hand would be by now
     static let fresh = 0.05 // seconds for which the last movement says where it is going
     private var spring = Spring(Point.zero, response: 0.15)
     private var goal = Point.zero, moving = Point.zero, since = -1.0

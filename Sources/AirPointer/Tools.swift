@@ -27,14 +27,14 @@ enum Tools: String {
         guard let image = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return print("cannot read \(path)") }
         // The same size and kind of picture the camera gives.
         var made: CVPixelBuffer?
-        CVPixelBufferCreate(nil, 640, 480, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+        CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
         guard let picture = made else { return }
         let context = CIContext()
         let finder = HandFinder()
         var follower = Follower()
         print(finder.hasBoth ? "both models" : "Apple's model alone")
         var times: [Double] = [], seen = 0
-        let fill = max(640 / Double(image.width), 480 / Double(image.height))
+        let fill = max(1280 / Double(image.width), 720 / Double(image.height))
         let cpu = clock(), began = CACurrentMediaTime()
         for i in 0..<300 {
             let shift = CGAffineTransform(translationX: 6 * sin(Double(i) / 9), y: 0).scaledBy(x: fill, y: fill)
@@ -190,6 +190,11 @@ enum Tools: String {
             $0.answers = ["feel": ["Okay"], "wrong": ["Hard to aim"]]
         }
         test("done") { $0.page = .done }
+        let corner = CameraView.Model()
+        (corner.hand, corner.isPinched) = (.posed(at: Point(0.55, 0.45), size: 0.17, isPinching: true), true)
+        save(HandOnPicture(model: corner).frame(width: 224, height: 126).background(Color(white: 0.35)), "camera-pinch")
+        (corner.hand, corner.said) = (nil, "No hand in view")
+        save(HandOnPicture(model: corner).frame(width: 224, height: 126).background(Color(white: 0.35)), "camera-none")
         save(Icon(), "icon", scale: 1)
         save(Icon(isFull: true), "watch-icon", scale: 1) // the watch cuts out the circle itself
     }

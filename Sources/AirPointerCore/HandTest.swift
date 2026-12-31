@@ -284,7 +284,7 @@ public struct HandTest: Sendable {
 
     private mutating func obey(_ action: Action, _ t: Double) {
         let g = goal.map { take.goals[$0] }
-        func snapped(_ p: Point) -> Point { magnet.pull(p, to: targets, isChoosing: gestures.isChoosing) }
+        func snapped(_ p: Point) -> Point { magnet.pull(p, to: targets, speed: gestures.speed) }
         func isOn(_ p: Point) -> Bool { g.map { $0.box.distance(to: p) == 0 } ?? false }
         switch action {
         case .appear:

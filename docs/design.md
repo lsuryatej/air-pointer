@@ -81,7 +81,7 @@ that are not to be trusted were held back. Two warnings. The labels began as out
 Google's model before people corrected them, which flatters it. And the rules for a pinch were
 chosen with these videos and one person's recording in view, so new footage may do worse.
 
-## How it moves
+## How it moves in 0.5
 
 Added 31 December 2026, after a second live try felt worse than the first.
 
@@ -94,7 +94,9 @@ Added 31 December 2026, after a second live try felt worse than the first.
 
 No bounce anywhere: Apple keeps it for movements that carry momentum of their own.
 
-Waits are as they were, close to Apple's own: 0.5 s between the taps of a double-click, as
+Some of this changed again after the hand test, see below.
+
+Waits were left as they were, close to Apple's own: 0.5 s between the taps of a double-click, as
 on the Mac, and 0.7 s to pick something up, where iOS takes 0.5. The recorded hand needed up
 to 0.53 s for some plain clicks, so 0.5 would have turned those into right-clicks.
 
@@ -102,6 +104,32 @@ The speed curve is not settled. The one in use eases in and out. A MacBook's tra
 follows something close to a parabola: it rises at once and levels off, from about 0.5 to
 5.8 times the finger's movement. Made-up hands do about equally well with a milder version of
 it, so the hand test compares the two.
+
+## What the first hand test changed
+
+One person, 20 parts, 31 December 2026. Numbers are from playing the recorded joints back
+through the new rules, not from a second test.
+
+| Seen in the test | Change | Played back |
+|---|---|---|
+| Upright pinches in front of the body: 1 of 6 noticed | Google's model has to see the fingers close to 0.65 of what they were, not touch | 6 of 6 |
+| Flat pinches: 0 of 12 noticed, because a flat hand was never picked up | A flat hand may begin, after 0.6 s instead of 0.3. It clicks and drags but does not scroll | 12 of 12, and one extra |
+| "Too long" for every wait. 62 of 65 clicks took under 0.55 s | Hold 0.55 s instead of 0.7 | |
+| "Too long" for every flick | A flicked page slows down in 0.3 s instead of 0.5 | |
+| "Slow to follow" in 9 of 10 jobs, and most misses went straight past the target | Smoothing reacts sooner, and the pointer looks further ahead | Trails by 30 ms instead of 47, for a little more roughness |
+| "Jumpy" in 6 of 10 jobs | Snapping lets go at a higher speed than it catches at | 2.6 jumps on and off things per target instead of 3.1 |
+| The hand was 55 to 85 pixels wide | The camera's picture is 1280 by 720 instead of 640 by 480 | With half the detail, Google's model saw half as many pinches in front of the body |
+| "I can't see my own video" | A small view of the camera with the hand drawn on it | |
+
+Stray scrolling on the videos of people signing went from 757 points to 226.
+
+Tried and dropped:
+
+- Slowing the pointer down on whatever it has snapped to. Made-up hands took up to 0.4 s longer
+  for each target, because they had to pull free of the last one.
+- Taking Apple's word alone for when fingers touch. Stray scrolling rose to 1,105 points, and
+  some clicks turned into right-clicks.
+- A hand on its side, as for shaking hands. In front of the body no rule found its pinches.
 
 ## Sources
 

@@ -13,7 +13,7 @@ public func apart(_ a: Point, _ b: Point) -> Double {
 public struct Hand: Sendable {
     public var points: [Point]
     /// How far thumb and finger are apart for whichever model sees them furthest apart, in
-    /// hand sizes. A pinch only begins once both see one.
+    /// hand sizes. A pinch only begins once both see one, or see the fingers close.
     var mostOpen = 0.0
     /// How far the two models are apart over most of the hand, in hand sizes.
     var clash = 0.0
@@ -57,6 +57,18 @@ public struct Hand: Sendable {
 
     /// Knuckles above the wrist. Not so once a hand is put down or types.
     var isUpright: Bool { points[0].y - anchor.y > 0.33 * size }
+
+    /// Not put down.
+    var isUp: Bool { isUpright || isFlat && points[0].y > anchor.y }
+
+    /// Pointing at the camera instead of up, so that wrist, knuckles and fingertips are behind each
+    /// other. Recorded flat hands were over 2 most of the time, upright ones under 1.3.
+    var isFlat: Bool { 1.4 * apart(points[5], points[17]) > 1.7 * apart(points[0], points[9]) }
+
+    /// Flat, but held up at something. On a keyboard the fingers hang lower.
+    var isHeldOut: Bool {
+        isFlat && points[0].y > anchor.y && points[0].y - min(points[12].y, points[16].y) > 0.45 * size
+    }
 
     /// Held the way people hold a hand to pinch at something: upright, the last fingers out, and
     /// plain to see. All 28 recorded pinches were. A hand crossing the body, pointing, or

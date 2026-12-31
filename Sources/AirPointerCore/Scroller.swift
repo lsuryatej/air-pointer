@@ -10,9 +10,9 @@ public struct Scroller: Sendable {
         public var phase: Phase
     }
 
-    /// Seconds for a flicked page to lose most of its speed. An iPhone's keeps 0.998 of it every
-    /// millisecond, which comes to this.
-    public static let slowing = -0.001 / log(0.998)
+    /// Seconds for a flicked page to lose most of its speed. An iPhone's takes 0.5. With a hand in
+    /// the air that felt too long, since it is not as quick to stop the page as a finger on glass.
+    public static let slowing = 0.3
     static let slowest = 25.0 // points a second at which it stops
 
     private enum State { case idle, following, coasting }

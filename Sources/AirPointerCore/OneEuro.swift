@@ -24,7 +24,7 @@ public struct OneEuro: Sendable {
         }
         let dt = t - time
         func share(_ cutoff: Double) -> Double { 1 / (1 + 1 / (2 * .pi * cutoff * dt)) }
-        speed += ((new - old) / dt - speed) * share(1)
+        speed += ((new - old) / dt - speed) * share(3)
         let next = old + (new - old) * share(steadiness + eagerness * (speed * speed).sum().squareRoot())
         value = next
         time = t

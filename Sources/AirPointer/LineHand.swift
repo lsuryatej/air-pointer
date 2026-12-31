@@ -7,7 +7,7 @@ import SwiftUI
 struct LineHand: View {
     var hand: Hand
     /// The part of the camera frame to show.
-    var frame = CGRect(x: 0, y: 0, width: 1, height: 0.75)
+    var frame = CGRect(x: 0, y: 0, width: 1, height: Picture.ratio)
     var isPinched = false
     var ink = Color.primary
     var dot = Color.accentColor

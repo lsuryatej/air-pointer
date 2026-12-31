@@ -173,7 +173,7 @@ struct SetupView: View {
                 Label("Hold one hand up to the camera", systemImage: "hand.raised").font(.title3).foregroundStyle(.secondary)
             }
         }
-        .aspectRatio(4 / 3, contentMode: .fit)
+        .aspectRatio(1 / Picture.ratio, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 16))
     }
 

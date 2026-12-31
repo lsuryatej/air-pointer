@@ -19,7 +19,7 @@ public struct Steering: Sendable {
         public var slow = 0.45 // share of full speed for fine work
         public var slowBelow = 0.5, fullAbove = 2.8 // hand sizes a second
         public var catchUp = 0.45 // most a quick move may be sped up or slowed to make up
-        public var steadiness = 1.6, eagerness = 4.0 // of the smoothing
+        public var steadiness = 1.3, eagerness = 8.0 // of the smoothing
         public var play = 0.01 // hand sizes a resting hand may tremble without effect
         public init() {}
         /// The trackpad's curve, not as steep: it goes 10 times as far when quick, and a hand in the air overshoots at that.

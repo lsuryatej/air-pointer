@@ -87,7 +87,7 @@ public struct Trial {
     }
 
     private mutating func obey(_ action: Action) {
-        func snapped(_ p: Point) -> Point { magnet.pull(p, to: controls, isChoosing: gestures.isChoosing) }
+        func snapped(_ p: Point) -> Point { magnet.pull(p, to: controls, speed: gestures.speed) }
         switch action {
         case .appear, .vanish: magnet.reset()
         case .move(let p), .grab(let p): pointer = snapped(p)

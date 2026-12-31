@@ -276,6 +276,13 @@ let centre = Point(0.5, 0.24)
     #expect(m.caught == b)
     _ = m.pull(Point(300, 300), to: [a, b])
     #expect(m.caught == nil)
+    _ = m.pull(Point(120, 110), to: [a, b], speed: 1.1)
+    #expect(m.caught == nil, "nothing catches on the way past")
+    _ = m.pull(Point(120, 110), to: [a, b], speed: 0.5)
+    _ = m.pull(Point(122, 110), to: [a, b], speed: 1.1)
+    #expect(m.caught == a, "but once caught, a little haste does not let go")
+    _ = m.pull(Point(124, 110), to: [a, b], speed: 1.5)
+    #expect(m.caught == nil)
 }
 
 @Test func theMagnetPrefersTheSmallerAndLeavesTextFree() {
@@ -350,6 +357,50 @@ private func touches(after open: Hand, _ frames: [(Hand, closer: Hand)]) -> Bool
     #expect(touches(after: open, .init(repeating: (shut, shut), count: 10)))
     #expect(!touches(after: open, .init(repeating: (shut, open), count: 10)))
     #expect(!touches(after: open, .init(repeating: (open, shut), count: 10)))
+}
+
+/// In front of the body Google's model sees the fingers come closer, but seldom touch.
+@Test func aPinchOneModelSeesOnlyHalfOfCounts() {
+    func begins(_ other: Double) -> Bool {
+        var p = Player()
+        func seen(_ index: Double, _ other: Double) -> Hand { var h = hand(at: centre, index: index); h.mostOpen = other; return h }
+        p.show(seen(0.9, 0.9), frames: 20)
+        for i in 1...4 { p.show(seen(0.79 - 0.15 * Double(i), 0.9 - (0.9 - other) * Double(i) / 4)) }
+        p.show(seen(0.19, other), frames: 3)
+        return p.gestures.touch == .touching
+    }
+    #expect(begins(0.3) && begins(0.52))
+    #expect(!begins(0.7), "one model alone is not enough")
+}
+
+/// A hand held out at the camera: everything from wrist to fingertips is behind each other.
+private func flat(at: Point, index: Double = 0.9) -> Hand {
+    let h = hand(at: at, index: index)
+    var points = h.points.map { Point($0.x, at.y + ($0.y - at.y) * 0.36) }
+    if index < 0.8 { points[8] = points[4] + Point(index * h.size, 0) }
+    return Hand(points: points)!
+}
+
+@Test func aFlatHandClicksAndDragsButDoesNotScroll() {
+    #expect(flat(at: centre).isFlat && !hand(at: centre).isFlat)
+    var p = Player()
+    p.show(flat(at: centre), frames: 14)
+    #expect(p.log.isEmpty, "it takes longer to begin than an upright one")
+    p.show(flat(at: centre), frames: 16)
+    #expect(p.gestures.isActive)
+    p.show(flat(at: centre, index: 0.1), frames: 6)
+    p.show(flat(at: centre), frames: 8)
+    #expect(p.clicks == [1])
+    // Moving at once: neither scrolls nor clicks.
+    let before = p.acts.count
+    for i in 1...12 { p.show(flat(at: centre + Point(0, 0.006 * Double(i)), index: 0.1)) }
+    p.show(flat(at: centre + Point(0, 0.072)), frames: 8)
+    #expect(p.scrolled == .zero && p.acts.count == before, "\(p.acts)")
+    // Held first: drags.
+    let at = centre + Point(0, 0.072)
+    p.show(flat(at: at, index: 0.1), frames: 22)
+    for i in 1...10 { p.show(flat(at: at + Point(0.008 * Double(i), 0), index: 0.1)) }
+    #expect(p.gestures.touch == .dragging)
 }
 
 @Test func aHandTurnedAcrossTheBodyDoesNotPinch() {

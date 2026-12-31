@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.items.last?.keyEquivalentModifierMask = [.control, .option]
         menu.addItem(.separator())
         add("Snap to Buttons", nil, #selector(toggleSnap), on: Preferences.snaps)
+        add("Show Camera View", nil, #selector(toggleView), on: Preferences.showsCamera)
         add("Turn Off When No Hand Is Seen", nil, #selector(togglePatience), on: Preferences.turnsOffAlone)
         menu.addItem(.separator())
         add("Use Apple Watch as Remote", nil, #selector(toggleWatch), on: Preferences.usesWatch)
@@ -91,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func setSpeed(_ item: NSMenuItem) { Preferences.speed = item.representedObject as? Double ?? 1 }
     @objc private func toggleSnap() { Preferences.snaps.toggle() }
+    @objc private func toggleView() { controller.showCamera(!Preferences.showsCamera) }
     @objc private func togglePatience() { Preferences.turnsOffAlone.toggle() }
     @objc private func toggleWatch() { controller.useWatch(!Preferences.usesWatch) }
     @objc private func forgetWatch() {

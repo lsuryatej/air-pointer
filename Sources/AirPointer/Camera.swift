@@ -7,7 +7,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     /// Called on the main thread for every frame looked at: the hand, what each model saw, and when.
     var onHand: ((Hand?, Sighting, Double) -> Void)?
-    private let session = AVCaptureSession()
+    let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "air-pointer.camera", qos: .userInteractive)
     // Starting and stopping wait for the camera, so they never share a queue with its pictures.
     private let power = DispatchQueue(label: "air-pointer.power", qos: .userInitiated)
@@ -47,11 +47,14 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         guard let device = AVCaptureDevice.default(for: .video) else { throw Problem.missing }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        // A small picture is enough to find a hand, and costs far less to look at.
-        session.sessionPreset = .vga640x480
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else { throw Problem.missing }
         session.addInput(input)
+        // A hand at arm's length is a tenth of the picture. In a smaller one that left 60 pixels
+        // for all of it, and a few for the space between two fingertips.
+        let isSharp = session.canSetSessionPreset(.hd1280x720)
+        session.sessionPreset = isSharp ? .hd1280x720 : .vga640x480
+        Picture.ratio = isSharp ? 0.5625 : 0.75
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]

@@ -11,7 +11,7 @@ public struct RemotePointer: Sendable {
     public var isCoasting = false
     public private(set) var touch = Gestures.Touch.none
     public private(set) var isActive = false
-    public var isChoosing: Bool { steering.speed < 0.9 }
+    public var speed: Double { steering.speed }
 
     static let silence = 1.5 // seconds without a word before the watch counts as gone
     static let press = 0.15 // seconds before a finger is felt, in which it already pushes the watch

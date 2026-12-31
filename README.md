@@ -16,11 +16,13 @@ need a steady hand. Your elbow can stay on the desk.
 | Close your hand, or put it down | Nothing, so you can rest |
 | Touch the trackpad, mouse or keyboard | Take over at once |
 
+Your hand can be upright or held flat over the desk. A flat hand does everything but scroll.
+
 Control-Option-P turns it on and off from any app. The camera is off until then. It
 also goes off after a minute without a hand, and when the Mac sleeps or locks. Pictures
 are looked at on this Mac by two hand models, and are never sent. They are only saved if
-you choose to film a hand test. From other
-apps it reads only where controls are and what kind they are.
+you choose to film a hand test. A small view in a corner shows what the camera sees while it is
+on. Turn that off in the menu. From other apps it reads only where controls are and what kind they are.
 
 An Apple Watch can stand in for the camera: see [the watch remote](docs/watch.md). It is
 new, and has not been tried on a real watch yet.
@@ -49,6 +51,11 @@ model misplaces a fingertip badly twice as often. So a second model, Google's, n
 the same hand, and a pinch counts only when both see it and the hand is held as if it
 means it. On public videos of eight people signing, where nobody asks for anything, stray
 scrolling fell from 10,114 points to 757. The second look adds under a millisecond.
+
+That went too far. The hand test below showed that in front of the body Google's model sees
+fingers close, but seldom touch, so most real pinches were turned away: 1 of 6 got through.
+Now it is enough that it sees them closing. Played back, all 6 get through, and stray
+scrolling on those videos is 226 points.
 
 ## Build
 

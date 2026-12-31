@@ -117,9 +117,9 @@ public func pointing(feel: Steering.Feel?, size: Double, miss: Double = 0.12, sh
             for f in 0..<300 {
                 let (hand, done) = person.step(to: goal, size: Point(size, size), pointer: pointer, &dice)
                 t += 1 / 30
-                let slow: Bool
-                if feel == nil { place = first.move(hand, from: place, in: area, at: t); slow = true } else { place = new.move(hand, from: place, at: t); slow = new.speed < 0.9 }
-                pointer = snaps ? magnet.pull(place, to: [target] + others, isChoosing: slow) : place
+                let slow: Double
+                if feel == nil { place = first.move(hand, from: place, in: area, at: t); slow = 0 } else { place = new.move(hand, from: place, at: t); slow = new.speed }
+                pointer = snaps ? magnet.pull(place, to: [target] + others, speed: slow) : place
                 frames += 1
                 if abs(hand.x) > fit.reach.x * 0.62 || abs(hand.y) > fit.reach.y * 0.62 { stretched += 1 }
                 if done || f == 299 {

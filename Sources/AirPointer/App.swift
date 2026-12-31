@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var window: NSWindow?
     private var model: SetupModel?
     private var poll: Timer?
+    private lazy var tester = HandTestWindow(controller)
 
     func applicationDidFinishLaunching(_: Notification) {
         let menu = NSMenu()
@@ -68,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         menu.addItem(.separator())
         add("Set Up and Practice…", "hand.raised", #selector(openSetup))
-        add("Record My Hand…", "record.circle", #selector(record))
+        add("Test My Hand…", "record.circle", #selector(openTest))
         add("About Air Pointer", nil, #selector(about))
         menu.addItem(.separator())
         add("Quit Air Pointer", nil, #selector(quit), key: "q")
@@ -77,28 +78,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggle() {
         if controller.isCameraOn {
             controller.turnOff()
-            // Setup would only turn the camera on again.
+            // Setup and the test would only turn the camera on again.
             window?.close()
+            tester.close()
             return
         }
         guard Preferences.isSetUp, Camera.isAllowed, Control.isAllowed else { return openSetup() }
         window?.close()
+        tester.close()
         do { try controller.turnOn() } catch { complain(error) }
     }
 
     @objc private func setSpeed(_ item: NSMenuItem) { Preferences.speed = item.representedObject as? Double ?? 1 }
-    @objc private func record() {
-        guard Camera.isAllowed else { return openSetup() }
-        let alert = NSAlert()
-        alert.messageText = "Record Your Hand for 100 Seconds?"
-        alert.informativeText = "Messages at the top of the screen ask for each gesture in turn, and nothing on your Mac moves. Only the positions of your finger joints are saved, on this Mac. No pictures are kept."
-        alert.addButton(withTitle: "Record")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        window?.close()
-        do { try controller.record() } catch { complain(error) }
-    }
     @objc private func toggleSnap() { Preferences.snaps.toggle() }
     @objc private func togglePatience() { Preferences.turnsOffAlone.toggle() }
     @objc private func toggleWatch() { controller.useWatch(!Preferences.usesWatch) }
@@ -134,7 +125,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: Setup
 
+    @objc private func openTest() {
+        guard Camera.isAllowed else { return openSetup() }
+        window?.close()
+        tester.open()
+    }
+
     @objc private func openSetup() {
+        tester.close()
         controller.turnOff()
         if window == nil {
             let model = SetupModel()
@@ -153,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.center()
             self.model = model
             window = w
-            controller.listener = { [weak model] hand, t in model?.see(hand, at: t) }
+            controller.listener = { [weak model] hand, _, t in model?.see(hand, at: t) }
             // macOS does not say when control is allowed, so look.
             poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkPermissions() }
         }

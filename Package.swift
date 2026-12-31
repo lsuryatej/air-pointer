@@ -12,5 +12,6 @@ let package = Package(
         .target(name: "HandTrials", dependencies: ["AirPointerCore"]),
         .executableTarget(name: "AirPointer", dependencies: ["AirPointerCore", "HandSight", "HandTrials", "RemoteLink"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "AirPointerCoreTests", dependencies: ["AirPointerCore", "HandTrials", "RemoteLink"]),
+        .testTarget(name: "AirPointerTests", dependencies: ["AirPointer", "AirPointerCore", "HandTrials"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

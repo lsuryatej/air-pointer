@@ -134,7 +134,7 @@ struct SetupView: View {
                 .accessibilityHidden(true)
             title("Use Your Hand as the Pointer", "Point with an open hand. Pinch as if you were touching a phone. Setup takes under a minute.")
             VStack(spacing: 10) {
-                permission("Camera", "Sees where your hand is. The picture is never saved or sent.", "camera", model.canUseCamera, "Allow", allowCamera)
+                permission("Camera", "Sees where your hand is. The picture is never sent, and only saved if you film a hand test.", "camera", model.canUseCamera, "Allow", allowCamera)
                 permission(Control.name, Control.how, "accessibility", model.canControl, "Open Settings", allowControl)
             }
         }

@@ -81,6 +81,28 @@ that are not to be trusted were held back. Two warnings. The labels began as out
 Google's model before people corrected them, which flatters it. And the rules for a pinch were
 chosen with these videos and one person's recording in view, so new footage may do worse.
 
+## How it moves
+
+Added 31 December 2026, after a second live try felt worse than the first.
+
+| Part | Before | Now | Why |
+|---|---|---|---|
+| Pointer between two camera pictures | Closed a share of the distance each time | A spring that settles without bouncing, leading a little | The camera gives 30 places a second and the screen shows 120. The old way sped up and slowed down with every picture. On a recorded hand the new one is 4 times smoother and trails by 28 ms instead of 36 |
+| Ring around the pointer | Eased over 0.14 s, so it trailed the pointer | Always exactly on it. Only the shape springs | Apple: what is touched and what is shown should move as one thing |
+| Flicked page | Lost most of its speed in 0.42 s | 0.5 s, as on an iPhone, whose scroll views keep 0.998 of it every millisecond | Familiar. What the page trails the hand by goes into the glide, not into a jump |
+| Messages | Appeared and vanished | Fade in 0.15 s, out in 0.25 s | |
+
+No bounce anywhere: Apple keeps it for movements that carry momentum of their own.
+
+Waits are as they were, close to Apple's own: 0.5 s between the taps of a double-click, as
+on the Mac, and 0.7 s to pick something up, where iOS takes 0.5. The recorded hand needed up
+to 0.53 s for some plain clicks, so 0.5 would have turned those into right-clicks.
+
+The speed curve is not settled. The one in use eases in and out. A MacBook's trackpad
+follows something close to a parabola: it rises at once and levels off, from about 0.5 to
+5.8 times the finger's movement. Made-up hands do about equally well with a milder version of
+it, so the hand test compares the two.
+
 ## Sources
 
 - Wolf and others, CHI 2020: pressing a button caused 30% of pointing errors in the air.
@@ -91,4 +113,6 @@ chosen with these videos and one person's recording in view, so new footage may 
 - Apple, Vision Pro: pinch to tap, pinch and move to scroll, hands resting low.
 - Benitez-Garcia and others, IPN HandS, Applied Sciences 2025 (CC BY 4.0), by way of
   yangzijing/ipn-hands-2d-browser-samples: the pictures and joints measured above.
+- An, Lee and Park, UIST 2025 (LibPad): the Mac trackpad's speed curve, measured.
+- Apple, WWDC 2018, Designing Fluid Interfaces, and WWDC 2020, Design for the iPadOS pointer.
 - Wikimedia Commons: eight public domain or CC0 videos in American and Ghanaian Sign Language.

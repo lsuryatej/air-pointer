@@ -18,7 +18,8 @@ need a steady hand. Your elbow can stay on the desk.
 
 Control-Option-P turns it on and off from any app. The camera is off until then. It
 also goes off after a minute without a hand, and when the Mac sleeps or locks. Pictures
-are looked at on this Mac by two hand models, and are never saved or sent. From other
+are looked at on this Mac by two hand models, and are never sent. They are only saved if
+you choose to film a hand test. From other
 apps it reads only where controls are and what kind they are.
 
 An Apple Watch can stand in for the camera: see [the watch remote](docs/watch.md). It is
@@ -77,14 +78,28 @@ versions it is a switch under Accessibility.
 - `Sources/RemoteLink`: pairing and messages, shared by the Mac and the watch.
 - `Watch`: the watch app.
 
-Record My Hand, in the menu, asks for each gesture in turn and saves where
-the finger joints were, on this Mac only. These tools never open the camera or move the
+## Test My Hand
+
+Made-up hands and other people's videos only go so far, so the app can measure a real one.
+Test My Hand, in the menu, gives ten small jobs and then the same ten again: with the hand
+in front of the body, and in open space. It knows what was asked at every moment, so it can
+tell a missed pinch from an imagined one. After each job it asks how that felt. Two pointer
+speeds are compared without saying which is which.
+
+Everything is saved in `~/Library/Application Support/Air Pointer/Tests` and nothing is
+sent. Whether to film as well is asked first. The pointer in the test is a drawing, so
+nothing on the Mac moves.
+
+## Tools
+
+These never open the camera or move the
 pointer. Run them with `.build/release/AirPointer <tool> <path>`:
 
 | Tool | Does |
 |---|---|
 | `--replay` | Plays a recording through the gestures and says what each part led to |
+| `--review` | Marks a finished hand test: what was done, missed, or happened by itself. Takes its folder |
 | `--trials` | Has made-up hands try every gesture and says what goes wrong (takes any path) |
 | `--bench` | Times hand finding on a picture |
 | `--targets` | Times the search for controls in a running app, by name |
-| `--snapshots` | Draws the setup window and icon into a folder |
+| `--snapshots` | Draws the setup and test windows and the icon into a folder |

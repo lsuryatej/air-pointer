@@ -11,16 +11,23 @@ public struct Steering: Sendable {
     /// How fast the pointer goes, as a share of full speed, at a hand speed in hand sizes
     /// a second.
     public struct Feel: Sendable {
+        /// How it goes from slow to full. eased: gently at both ends. arc: rises at once and
+        /// levels off, a parabola, as the curve measured on a MacBook's trackpad does (An and
+        /// others, UIST 2025).
+        public enum Curve: String, Codable, Sendable { case eased, arc }
+        public var curve = Curve.eased
         public var slow = 0.45 // share of full speed for fine work
         public var slowBelow = 0.5, fullAbove = 2.8 // hand sizes a second
         public var catchUp = 0.45 // most a quick move may be sped up or slowed to make up
         public var steadiness = 1.6, eagerness = 4.0 // of the smoothing
         public var play = 0.01 // hand sizes a resting hand may tremble without effect
         public init() {}
+        /// The trackpad's curve, not as steep: it goes 10 times as far when quick, and a hand in the air overshoots at that.
+        public static let trackpad = { var f = Feel(); (f.curve, f.slow, f.slowBelow, f.fullAbove) = (.arc, 0.3, 0, 2.8); return f }()
 
         func share(_ speed: Double) -> Double {
             let s = max(0, min(1, (speed - slowBelow) / (fullAbove - slowBelow)))
-            return slow + (1 - slow) * s * s * (3 - 2 * s)
+            return slow + (1 - slow) * (curve == .arc ? s * (2 - s) : s * s * (3 - 2 * s))
         }
     }
 

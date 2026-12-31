@@ -9,6 +9,7 @@ enum Tools: String {
     case replay = "--replay" // plays a recording of hand points through the gestures
     case targets = "--targets" // times the search for controls in the app with this name
     case trials = "--trials" // made-up shaky hands try every gesture; takes any path
+    case review = "--review" // marks a finished hand test; takes its folder
     case snapshots = "--snapshots" // draws the setup window and icon into a folder
 
     @MainActor func run(_ path: String) {
@@ -17,6 +18,7 @@ enum Tools: String {
         case .replay: replay(path)
         case .targets: targets(path)
         case .trials: report()
+        case .review: review(path)
         case .snapshots: snapshots(path)
         }
     }
@@ -61,12 +63,35 @@ enum Tools: String {
         }
     }
 
+    /// Says how each part of a hand test went.
+    private func review(_ folder: String) {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasSuffix(".json") }.sorted()) ?? []
+        for file in files {
+            guard let data = FileManager.default.contents(atPath: folder + "/" + file), let take = try? JSONDecoder().decode(HandTest.Take.self, from: data) else { continue }
+            let m = Marks(take)
+            var line = [String(format: "no hand in %.0f%%", m.unseen * 100)]
+            if take.part.isCued {
+                line.append(String(format: "pinches missed %.0f%%, imagined %.0f%%", m.missed * 100, m.imagined * 100))
+            } else {
+                if m.asked > 0 {
+                    let times = m.times.sorted()
+                    line.append(String(format: "%d of %d done, %.1f s each, %d beside it", m.done, m.asked, times.isEmpty ? 0 : times[times.count / 2], m.beside))
+                }
+                line.append("not asked for: " + (m.strays.isEmpty ? "nothing" : m.strays.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")))
+            }
+            if take.part.job == .clicks || take.part.job == .clicksAgain { line.append("curve: \(take.part.curve.rawValue)") }
+            line += take.answers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.joined(separator: " + "))" }
+            print(take.part.name.padding(toLength: 18, withPad: " ", startingAt: 0) + line.joined(separator: "; "))
+        }
+    }
+
     /// Plays a recording back through the gestures and says what each part led to.
     private func replay(_ path: String) {
         guard let data = FileManager.default.contents(atPath: path) else { return print("cannot read \(path)") }
+        struct Old: Decodable { struct Frame: Decodable { var t: Double, part: String, time: Int, joints: [Double], closer: [Double]? }; var frames: [Frame] }
         struct Web: Decodable { struct Frame: Decodable { var t: Double, drill: String, rep: Int?, phase: String, hands: [[[Double]]] }; var frames: [Frame] }
         var frames: [(t: Double, part: String, hand: Hand?)] = []
-        if let r = try? JSONDecoder().decode(Recorder.Recording.self, from: data) {
+        if let r = try? JSONDecoder().decode(Old.self, from: data) {
             var follower = Follower()
             for f in r.frames {
                 let j = stride(from: 0, to: f.joints.count, by: 3)
@@ -142,6 +167,29 @@ enum Tools: String {
                 save(SetupView(model: m, allowCamera: {}, allowControl: {}, finish: {}).background(Color(nsColor: .windowBackgroundColor)), "setup-\(step.rawValue + 1)-\(dark ? "dark" : "light")", dark: dark)
             }
         }
+        // The hand test, with a made-up hand halfway through some of its parts.
+        func test(_ name: String, _ change: (HandTestModel) -> Void) {
+            let m = HandTestModel(root: URL(fileURLWithPath: folder))
+            change(m)
+            for dark in [false, true] {
+                save(HandTestView(model: m) {}.frame(width: 1400, height: 812).background(Color(nsColor: .windowBackgroundColor)), "test-\(name)-\(dark ? "dark" : "light")", scale: 1, dark: dark)
+            }
+        }
+        test("welcome") { $0.savesFilm = true }
+        test("intro") { $0.page = .intro }
+        for (job, until) in [(HandTest.Job.pinch, 6.0), (.clicks, 2.6), (.buttons, 6), (.scroll, 2.6), (.drag, 5), (.read, 9)] {
+            test(job.rawValue) {
+                $0.index = HandTest.parts.firstIndex { $0.job == job }!
+                $0.test = HandTest.sat($0.part, by: .recorded, until: until)
+                $0.page = .running
+            }
+        }
+        test("asking") {
+            $0.index = 4
+            $0.page = .asking
+            $0.answers = ["feel": ["Okay"], "wrong": ["Hard to aim"]]
+        }
+        test("done") { $0.page = .done }
         save(Icon(), "icon", scale: 1)
         save(Icon(isFull: true), "watch-icon", scale: 1) // the watch cuts out the circle itself
     }

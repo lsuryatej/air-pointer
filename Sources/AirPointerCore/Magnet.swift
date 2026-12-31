@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Box: Equatable, Sendable {
+public struct Box: Equatable, Codable, Sendable {
     public var x, y, width, height: Double
     public init(x: Double, y: Double, width: Double, height: Double) {
         (self.x, self.y, self.width, self.height) = (x, y, width, height)

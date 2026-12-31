@@ -9,8 +9,8 @@ final class Controller: NSObject {
 
     private(set) var state = State.off { didSet { if state != oldValue { onChange?() } } }
     var onChange: (() -> Void)?
-    /// While set, frames go here and the Mac is left alone. Used by the setup window.
-    var listener: ((Hand?, Double) -> Void)?
+    /// While set, frames go here and the Mac is left alone. Used by the setup and test windows.
+    var listener: ((Hand?, Sighting, Double) -> Void)?
 
     private let camera = Camera()
     private let controls = Controls()
@@ -23,7 +23,7 @@ final class Controller: NSObject {
     private var remote = RemotePointer()
     let watch = WatchReceiver()
     private(set) var isCameraOn = false
-    private var goal = CGPoint.zero
+    private var glide = Glide()
     private var screen = NSScreen.main ?? NSScreen.screens[0]
     private var link: CADisplayLink?
     private var monitors: [Any] = []
@@ -45,7 +45,7 @@ final class Controller: NSObject {
 
     override init() {
         super.init()
-        camera.onHand = { [weak self] in self?.look($0, $1) }
+        camera.onHand = { [weak self] in self?.look($0, $1, $2) }
         watch.onMessage = { [weak self] in self?.obey($0) }
         if Preferences.usesWatch { watch.start() }
         // The camera never stays on behind a locked or sleeping screen.
@@ -61,10 +61,11 @@ final class Controller: NSObject {
         perform(remote.cancel())
     }
 
-    func turnOn() throws {
+    /// everyFrame: also while no hand is in view.
+    func turnOn(everyFrame: Bool = false) throws {
         guard !isCameraOn else { return }
         perform(remote.cancel())
-        try camera.start()
+        try camera.start(everyFrame: everyFrame)
         isCameraOn = true
         gestures = Gestures(fit: Preferences.fit)
         lastHand = CACurrentMediaTime()
@@ -78,28 +79,14 @@ final class Controller: NSObject {
         guard isCameraOn else { return }
         perform(gestures.cancel())
         camera.stop()
-        camera.onJoints = nil
+        camera.record(to: nil)
         isCameraOn = false
         stopWatchingForRealInput()
         state = .off
         if let reason { notice.say(reason, symbol: "video.slash") } else { notice.hide() }
     }
 
-    /// Asks for each gesture in turn and saves what the camera made of it. The Mac is left alone.
-    func record() throws {
-        turnOff()
-        let recorder = Recorder()
-        recorder.onPrompt = { [weak self] in self?.notice.say($0, symbol: $1, for: nil) }
-        recorder.onEnd = { [weak self] saved in
-            self?.turnOff()
-            self?.notice.say(saved ? "Done. Your recording is saved on this Mac." : "The recording could not be saved.", symbol: saved ? "checkmark.circle" : "exclamationmark.triangle", for: 5)
-        }
-        camera.onJoints = { recorder.see($0, $1) }
-        perform(remote.cancel())
-        try camera.start(everyFrame: true)
-        isCameraOn = true
-        state = .waiting
-    }
+    func record(to film: Film?) { camera.record(to: film) }
 
     func useWatch(_ on: Bool) {
         Preferences.usesWatch = on
@@ -111,7 +98,7 @@ final class Controller: NSObject {
     /// Whichever comes first, hand or watch, steers until it is done.
     private func obey(_ message: Message) {
         let t = CACurrentMediaTime()
-        guard listener == nil, camera.onJoints == nil, t > restUntil, !gestures.isActive else { return }
+        guard listener == nil, t > restUntil, !gestures.isActive else { return }
         if !remote.isActive {
             guard Control.isAllowed else { return }
             let from = pointerNow()
@@ -123,9 +110,9 @@ final class Controller: NSObject {
         if case .scroll = message { crowned = t }
     }
 
-    private func look(_ hand: Hand?, _ t: Double) {
+    private func look(_ hand: Hand?, _ seen: Sighting, _ t: Double) {
         guard isCameraOn else { return }
-        if let listener { return listener(hand, t) }
+        if let listener { return listener(hand, seen, t) }
         if hand != nil { lastHand = t }
         if Preferences.turnsOffAlone, t - lastHand > Self.patience { return turnOff(because: "Camera off. No hand for a minute.") }
         guard t > restUntil, !remote.isActive else { return }
@@ -148,32 +135,29 @@ final class Controller: NSObject {
                 state = .steering
                 animate(true)
             case .move(let p):
-                goal = snapped(p)
+                // Snapping is a jump, which says nothing about where the hand is going.
+                glide.aim(at: snapped(p), leads: magnet.caught == nil, time: CACurrentMediaTime())
             case .click(let p, let clicks):
-                goal = snapped(p)
-                mouse.move(to: goal)
+                go(to: snapped(p))
                 mouse.press(clicks: clicks)
                 // Some apps miss a button that comes straight back up.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [mouse] in mouse.release() }
                 lastLook = 0 // a click usually changes what is on screen
             case .grab(let p):
-                goal = snapped(p)
-                gestures.place = Point(goal.x, goal.y) // drag from where it is seen to be
+                gestures.place = snapped(p) // drag from where it is seen to be
+                glide.aim(at: gestures.place, leads: false, time: CACurrentMediaTime())
                 magnet.reset()
             case .press(let p):
-                goal = CGPoint(x: p.x, y: p.y)
-                mouse.move(to: goal)
+                go(to: p)
                 mouse.press(clicks: 1)
             case .drag(let p):
-                goal = CGPoint(x: p.x, y: p.y)
+                glide.aim(at: p, time: CACurrentMediaTime())
             case .release(let p):
-                goal = CGPoint(x: p.x, y: p.y)
-                mouse.move(to: goal)
+                go(to: p)
                 mouse.release()
                 lastLook = 0
             case .secondaryClick(let p):
-                goal = snapped(p)
-                mouse.move(to: goal)
+                go(to: snapped(p))
                 mouse.secondaryClick()
                 lastLook = 0
             case .scroll(let by): scroller.follow(by)
@@ -191,6 +175,12 @@ final class Controller: NSObject {
         }
     }
 
+    /// Buttons go down and up exactly where they are meant to, with no gliding.
+    private func go(to p: Point) {
+        glide.jump(to: p)
+        mouse.move(to: CGPoint(x: p.x, y: p.y))
+    }
+
     /// The screen's frame with its origin at the top left of the main screen.
     private var area: CGRect {
         let f = screen.frame
@@ -205,16 +195,16 @@ final class Controller: NSObject {
 
     private func pointerNow() -> (area: Box, place: Point) {
         mouse.adopt()
-        goal = mouse.place
+        let place = Point(mouse.place.x, mouse.place.y)
+        glide.jump(to: place)
         let at = NSEvent.mouseLocation
         screen = NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) } ?? screen
-        return (Box(x: area.minX, y: area.minY, width: area.width, height: area.height), Point(goal.x, goal.y))
+        return (Box(x: area.minX, y: area.minY, width: area.width, height: area.height), place)
     }
 
-    private func snapped(_ p: Point) -> CGPoint {
-        guard Preferences.snaps else { return CGPoint(x: p.x, y: p.y) }
-        let pulled = magnet.pull(p, to: controls.targets, isChoosing: remote.isActive ? remote.isChoosing : gestures.isChoosing)
-        return CGPoint(x: pulled.x, y: pulled.y)
+    private func snapped(_ p: Point) -> Point {
+        guard Preferences.snaps else { return p }
+        return magnet.pull(p, to: controls.targets, isChoosing: remote.isActive ? remote.isChoosing : gestures.isChoosing)
     }
 
     // The camera gives 30 places a second. The screen shows more, so glide between them.
@@ -238,15 +228,13 @@ final class Controller: NSObject {
         // While a page moves, everything on it does too.
         if !scroller.isIdle { lastLook = now }
         scroller.tick(after: dt).forEach(mouse.scroll)
-        let share = 1 - exp(-dt / 0.022)
-        let dx = goal.x - mouse.place.x, dy = goal.y - mouse.place.y
-        // A press holds the pointer dead still until the hand clearly drags.
-        if abs(dx) + abs(dy) > 0.3 { mouse.move(to: CGPoint(x: mouse.place.x + dx * share, y: mouse.place.y + dy * share)) }
+        let p = glide.step(to: now, after: dt)
+        mouse.move(to: CGPoint(x: p.x, y: p.y))
         let target = magnet.caught.flatMap { $0.free ? nil : $0.box }
         if remote.isActive {
-            overlay.draw(place: mouse.place, target: target, closeness: remote.touch == .none ? 0 : 1, touch: remote.touch, patience: 0, isSideways: false, isVisible: true)
+            overlay.draw(place: mouse.place, target: target, closeness: remote.touch == .none ? 0 : 1, touch: remote.touch, patience: 0, isSideways: false, isVisible: true, after: dt)
         } else {
-            overlay.draw(place: mouse.place, target: target, closeness: gestures.closeness, touch: gestures.touch, patience: gestures.patience, isSideways: gestures.isSideways, isVisible: gestures.isActive)
+            overlay.draw(place: mouse.place, target: target, closeness: gestures.closeness, touch: gestures.touch, patience: gestures.patience, isSideways: gestures.isSideways, isVisible: gestures.isActive, after: dt)
         }
         if Preferences.snaps, now - lastLook > 0.4 {
             lastLook = now

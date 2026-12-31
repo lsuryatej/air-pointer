@@ -5,10 +5,8 @@ import HandSight
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum Problem: Error { case missing, blocked }
 
-    /// Called on the main thread for every frame looked at.
-    var onHand: ((Hand?, Double) -> Void)?
-    /// While set, gets every joint as the model gave it. Used for recordings.
-    var onJoints: ((Sighting, Double) -> Void)?
+    /// Called on the main thread for every frame looked at: the hand, what each model saw, and when.
+    var onHand: ((Hand?, Sighting, Double) -> Void)?
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "air-pointer.camera", qos: .userInteractive)
     // Starting and stopping wait for the camera, so they never share a queue with its pictures.
@@ -19,6 +17,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var lastSeen = 0.0
     private var count = 0
     private var isPatient = true
+    private var film: Film?
 
     static var isAllowed: Bool { AVCaptureDevice.authorizationStatus(for: .video) == .authorized }
 
@@ -31,6 +30,15 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             self.isPatient = !everyFrame
         }
         power.async { self.session.startRunning() }
+    }
+
+    /// Saves what the camera sees from now on, or stops doing so. Only the hand test does this,
+    /// and only for people who chose it.
+    func record(to film: Film?) {
+        queue.async {
+            self.film?.finish()
+            self.film = film
+        }
     }
 
     func stop() { power.async { self.session.stopRunning() } }
@@ -66,11 +74,10 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         // With no hand about, five looks a second are plenty.
         if isPatient, t - lastSeen > 3, count % 6 != 0 { return }
         guard let image = CMSampleBufferGetImageBuffer(buffer) else { return }
+        film?.add(buffer, at: t)
         let seen = finder.find(in: image)
         let hand = follower.follow(seen, at: t)
         if hand != nil { lastSeen = t }
-        DispatchQueue.main.async {
-            if let onJoints = self.onJoints { onJoints(seen, t) } else { self.onHand?(hand, t) }
-        }
+        DispatchQueue.main.async { self.onHand?(hand, seen, t) }
     }
 }

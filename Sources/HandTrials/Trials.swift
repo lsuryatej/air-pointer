@@ -36,6 +36,9 @@ public struct Trial {
     private var hand = Point.zero, bent = 0.0 // the hand, and how far the wrist lifts the thumb
     private var tug = Point.zero, share = 0.0, gap = 0.1
     private var hidden = false
+    /// When set, the hand takes the guided test instead.
+    var test: HandTest?
+    var until = Double.infinity // nothing more happens after this
 
     init(_ person: Person, seed: UInt64) {
         self.person = person
@@ -46,6 +49,7 @@ public struct Trial {
 
     /// One camera frame. pinch: 0 open, 1 pinched. fold: 1 is a fist.
     mutating func show(fold: Double = 0, lowered: Double = 0) {
+        guard t < until else { return }
         t += Self.frame
         var p: [Point] = [
             .init(0, 1), .init(-0.3, 0.8), .init(-0.5, 0.55), .init(-0.62, 0.35), .init(-0.7, 0.2),
@@ -60,7 +64,8 @@ public struct Trial {
         for i in [3, 4, 7, 8] { p[i].y -= bent } // the joints below the tips go along, as recorded
         for (tip, home) in [(8, Point(-0.2, 0.4)), (12, Point(0, 0.4)), (16, Point(0.18, 0.44)), (20, Point(0.3, 0.5)), (4, Point(-0.26, 0.3))] { p[tip] += (home - p[tip]) * fold }
         let middle = (p[5] + p[9] + p[13] + p[17]) / 4
-        let place = Point(0.6, 0.4 + lowered) + (hand + tug) * Self.size
+        // The whole hand goes along a little when the wrist bends.
+        let place = Point(0.6, 0.4 + lowered) + (hand + tug - Point(0, bent * 0.4)) * Self.size
         let points = p.map { q in
             place + (Point(q.x, q.y * (1 - lowered * 1.5)) - middle + Point(dice.bell(person.blur), dice.bell(person.blur))) * Self.size
         }
@@ -70,6 +75,12 @@ public struct Trial {
         // The thumb is in front, so it is hidden far less.
         if hidden { for i in dice.roll() < 0.25 ? [3, 4, 7, 8, 11, 12] : [7, 8, 11, 12] { sure[i] = 0.1 } }
         let seen = dice.roll() < 0.01 ? nil : follower.follow(points, sure: sure, at: t)
+        if test != nil {
+            test!.see(seen, Sighting(points: points, sure: sure), at: t)
+            for i in 1...4 { test!.tick(at: t + Double(i) / 120) }
+            pointer = test!.pointer
+            return
+        }
         gestures.isCoasting = scroller.isCoasting
         for action in gestures.update(seen, at: t) { obey(action) }
         for step in scroller.tick(after: Self.frame) { scrolled += step.by }
@@ -130,7 +141,6 @@ public struct Trial {
     mutating func bend(_ by: Double, frames: Int) {
         for _ in 0..<frames {
             bent += by / Double(frames)
-            hand.y -= by * 0.4 / Double(frames)
             show()
         }
     }

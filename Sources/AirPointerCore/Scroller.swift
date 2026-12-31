@@ -10,14 +10,17 @@ public struct Scroller: Sendable {
         public var phase: Phase
     }
 
-    static let glide = 0.02 // seconds the page trails the hand, to even it out
-    public static let slowing = 0.42 // seconds for a flicked page to lose most of its speed
+    /// Seconds for a flicked page to lose most of its speed. An iPhone's keeps 0.998 of it every
+    /// millisecond, which comes to this.
+    public static let slowing = -0.001 / log(0.998)
     static let slowest = 25.0 // points a second at which it stops
 
     private enum State { case idle, following, coasting }
     private var state = State.idle
     private var isNew = false, isLetGo = false
-    private var ahead = Point.zero // how far the hand is ahead of the page
+    private var hand = Point.zero, page = Point.zero // how far each has come
+    private var glide = Glide()
+    private var clock = 0.0
     private var speed = Point.zero
 
     public init() {}
@@ -26,8 +29,12 @@ public struct Scroller: Sendable {
     public var isIdle: Bool { state == .idle }
 
     public mutating func follow(_ by: Point) {
-        if state != .following { (state, isNew, isLetGo, ahead, speed) = (.following, true, false, .zero, .zero) }
-        ahead += by
+        if state != .following {
+            (state, isNew, isLetGo, hand, page, speed) = (.following, true, false, .zero, .zero, .zero)
+            glide.jump(to: .zero)
+        }
+        hand += by
+        glide.aim(at: hand, time: clock)
     }
 
     /// speed: how fast the page was going, in points a second.
@@ -38,7 +45,7 @@ public struct Scroller: Sendable {
 
     /// Stops the page where it is.
     public mutating func stop() -> [Step] {
-        defer { (state, isNew, isLetGo, ahead, speed) = (.idle, false, false, .zero, .zero) }
+        defer { (state, isNew, isLetGo, speed) = (.idle, false, false, .zero) }
         switch state {
         case .idle: return []
         case .following: return isNew ? [] : [Step(by: .zero, phase: .ended)]
@@ -48,19 +55,24 @@ public struct Scroller: Sendable {
 
     /// after: seconds since the last one.
     public mutating func tick(after dt: Double) -> [Step] {
+        clock += dt
         switch state {
         case .idle: return []
         case .following:
-            let by = isLetGo ? ahead : ahead * (1 - exp(-dt / Self.glide))
-            ahead -= by
+            let coasts = isLetGo && apart(speed, .zero) > 150
+            let to = isLetGo && !coasts ? hand : glide.step(to: clock, after: dt)
+            let by = to - page
+            page = to
             var steps: [Step] = []
             if isNew || by != .zero { steps.append(Step(by: by, phase: isNew ? .began : .moved)) }
             isNew = false
             guard isLetGo else { return steps }
             isLetGo = false
             steps.append(Step(by: .zero, phase: .ended))
-            state = apart(speed, .zero) > 150 ? .coasting : .idle
-            isNew = state == .coasting
+            state = coasts ? .coasting : .idle
+            // What the page still trails the hand by goes into the glide, not into a jump.
+            speed += (hand - page) / Self.slowing
+            isNew = coasts
             return steps
         case .coasting:
             let left = exp(-dt / Self.slowing)

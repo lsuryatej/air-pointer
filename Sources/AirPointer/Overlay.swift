@@ -7,6 +7,7 @@ import AppKit
 final class Overlay {
     private let panel: NSPanel
     private let halo = CALayer()
+    private var shape = Halo()
     private let wait = CAShapeLayer()
     private var screen = NSScreen.main ?? NSScreen.screens[0]
 
@@ -48,43 +49,34 @@ final class Overlay {
     func hide() { panel.orderOut(nil) }
 
     /// place and target use the top left of the main screen as their origin.
-    func draw(place: CGPoint, target: Box?, closeness: Double, touch: Gestures.Touch, patience: Double, isSideways: Bool, isVisible: Bool) {
+    /// after: seconds since the last time.
+    func draw(place: CGPoint, target: Box?, closeness: Double, touch: Gestures.Touch, patience: Double, isSideways: Bool, isVisible: Bool, after dt: Double) {
         let top = NSScreen.screens[0].frame.maxY
         func local(_ r: CGRect) -> CGRect {
             CGRect(x: r.minX - screen.frame.minX, y: top - r.maxY - screen.frame.minY, width: r.width, height: r.height)
         }
-        func around(_ w: Double, _ h: Double) -> CGRect { CGRect(x: place.x - w, y: place.y - h, width: w * 2, height: h * 2) }
-        let isHeld = touch == .holding || touch == .dragging
-        var frame: CGRect, radius: Double
-        switch touch {
-        case .scrolling: // a pill that points the way the page goes
-            (frame, radius) = (isSideways ? around(19, 5.5) : around(5.5, 19), 5.5)
-        case .holding, .dragging: (frame, radius) = (around(11, 11), 11)
-        case .none, .touching:
-            if let target {
-                let edge = 4 - 3 * closeness
-                frame = CGRect(x: target.x, y: target.y, width: target.width, height: target.height).insetBy(dx: -edge, dy: -edge)
-                radius = min(11, min(frame.width, frame.height) / 2)
-            } else {
-                let r = 15 - 9 * closeness
-                (frame, radius) = (around(r, r), r)
-            }
-        }
+        shape.step(place: Point(place.x, place.y), target: target, closeness: closeness, touch: touch, isSideways: isSideways, after: dt,
+                   isCalm: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let accent = NSColor.controlAccentColor
+        // Where it is and its shape come from a spring that is exact for every picture. If Core
+        // Animation eased them as well, the ring would trail the pointer.
         CATransaction.begin()
-        CATransaction.setAnimationDuration(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14)
+        CATransaction.setDisableActions(true)
+        halo.frame = local(CGRect(x: shape.box.x, y: shape.box.y, width: shape.box.width, height: shape.box.height))
+        halo.cornerRadius = shape.radius
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.12)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        halo.frame = local(frame)
-        halo.cornerRadius = radius
         halo.borderColor = accent.withAlphaComponent(0.95).cgColor
-        halo.backgroundColor = accent.withAlphaComponent(isHeld ? 0.55 : touch == .none ? 0 : 0.3).cgColor
+        halo.backgroundColor = accent.withAlphaComponent(touch == .holding || touch == .dragging ? 0.55 : touch == .none ? 0 : 0.3).cgColor
         halo.opacity = isVisible ? 1 : 0
         CATransaction.commit()
 
         // Holding still fills a ring. Once it is full, the thing under it is picked up.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let middle = local(around(0, 0)).origin
+        let middle = local(CGRect(origin: place, size: .zero)).origin
         wait.path = CGPath(ellipseIn: CGRect(x: -19, y: -19, width: 38, height: 38), transform: nil)
         wait.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 2).scaledBy(x: 1, y: -1))
         wait.position = middle
@@ -101,6 +93,7 @@ final class Notice {
     private let label = NSTextField(labelWithString: "")
     private let icon = NSImageView()
     private var hideAt: DispatchWorkItem?
+    private var isShown = false
 
     init() {
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -139,7 +132,7 @@ final class Notice {
         let size = panel.contentView!.fittingSize
         let area = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         panel.setFrame(CGRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 14, width: size.width, height: size.height), display: true)
-        panel.orderFrontRegardless()
+        fade(to: 1)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text])
         guard let seconds else { return }
         let work = DispatchWorkItem { [weak self] in self?.hide() }
@@ -149,6 +142,22 @@ final class Notice {
 
     func hide() {
         hideAt?.cancel()
-        panel.orderOut(nil)
+        if panel.isVisible { fade(to: 0) }
+    }
+
+    /// Comes in at once and leaves quietly. Interrupted, it carries on from where it is.
+    private func fade(to alpha: Double) {
+        isShown = alpha == 1
+        if isShown, !panel.isVisible {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = isShown ? 0.15 : 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = alpha
+        } completionHandler: { [weak self] in
+            if let self, !isShown { panel.orderOut(nil) }
+        }
     }
 }

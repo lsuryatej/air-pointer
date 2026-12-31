@@ -5,16 +5,23 @@ on a real watch or over real Bluetooth yet.
 
 ## Put it on your watch
 
-A free Apple account is enough. The app then stops opening after 7 days, and needs step 4 again.
+It is an app for the watch alone. Nothing appears on the iPhone, which only passes it on.
+A free Apple account is enough. The app then stops opening after 7 days, and needs step 6 again.
 
-1. On the Mac, choose Use Apple Watch as Remote in Air Pointer's menu, and allow Bluetooth.
-2. Open `Watch/AirPointerWatch.xcodeproj` in Xcode. Under Signing & Capabilities, choose your team.
-   If the bundle identifier is taken, change its first part to something of your own.
-3. Connect your iPhone to the Mac, and open Window, Devices and Simulators in Xcode. Keep the
-   watch unlocked and near, and trust the Mac on it if it asks. Then turn on Settings, Privacy
-   & Security, Developer Mode on the watch, which only appears now. The watch restarts.
-4. Choose your watch at the top of the Xcode window and press Run.
-5. The watch shows a number. If the Mac shows the same one, click Allow. This is only needed once.
+1. Connect the iPhone to the Mac with a cable, unlock it, and tap Trust if it asks. The cable
+   matters for the first time only. Keep the watch on your wrist, unlocked, with Bluetooth and
+   Wi-Fi on for both.
+2. In Xcode, open Window, Devices and Simulators, and choose the iPhone. The watch should be
+   listed with it. If the watch asks whether to trust the Mac, allow it.
+3. On the watch: Settings, Privacy & Security, Developer Mode. It only appears after step 2.
+   Turn it on, let the watch restart, then confirm.
+4. On the Mac, choose Use Apple Watch as Remote in Air Pointer's menu, and allow Bluetooth.
+5. Open `Watch/AirPointerWatch.xcodeproj` in Xcode. Under Signing & Capabilities, choose your
+   team. If the bundle identifier is taken, change its first part to something of your own.
+6. Choose your watch at the top of the Xcode window and press Run. The first time takes a few
+   minutes. If the watch says the developer is not trusted, allow it on the iPhone under
+   Settings, General, VPN & Device Management.
+7. The watch shows a number. If the Mac shows the same one, click Allow. This is only needed once.
 
 ## Use it
 

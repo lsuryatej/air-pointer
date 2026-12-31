@@ -304,3 +304,76 @@ let centre = Point(0.5, 0.24)
     p.show(flat, frames: 40)
     #expect(p.log.isEmpty)
 }
+
+// MARK: Two models looking at the same hand
+
+private let plain = [Double](repeating: 1, count: 21)
+
+@Test func whereBothModelsAgreeTheMiddleIsTaken() {
+    var follower = Follower()
+    let one = hand(at: Point(0.5, 0.4)), two = one.points.map { $0 + Point(0.01, 0) }
+    let seen = follower.follow(Sighting(points: one.points, sure: plain, closer: two), at: 1)
+    #expect(abs((seen?.points[8].x ?? 0) - one.points[8].x - 0.005) < 1e-6)
+}
+
+@Test func aFingertipOneModelMisreadsStaysNearWhereItWas() {
+    var follower = Follower()
+    let h = hand(at: Point(0.5, 0.4))
+    for i in 0..<10 { _ = follower.follow(Sighting(points: h.points, sure: plain, closer: h.points), at: 1 + Double(i) / 30) }
+    var wrong = h.points
+    wrong[8] = h.points[4] // Apple's suddenly has the finger on the thumb
+    let seen = follower.follow(Sighting(points: wrong, sure: plain, closer: h.points), at: 1 + 10.0 / 30)
+    #expect(apart(seen!.points[8], h.points[8]) < 0.1 * h.size)
+}
+
+@Test func theOtherModelCarriesOnButDoesNotBegin() {
+    var follower = Follower()
+    let h = hand(at: Point(0.5, 0.4))
+    #expect(follower.follow(Sighting(closer: h.points), at: 1) == nil)
+    #expect(follower.follow(Sighting(points: h.points, sure: plain, closer: h.points), at: 1.03) != nil)
+    #expect(follower.follow(Sighting(closer: h.points), at: 1.06) != nil)
+}
+
+/// Goes through what the app does with each picture. Returns whether anything touched.
+private func touches(after open: Hand, _ frames: [(Hand, closer: Hand)]) -> Bool {
+    var follower = Follower(), gestures = Gestures(), t = 1.0, touched = false
+    for (a, b) in [(Hand, closer: Hand)](repeating: (open, open), count: 20) + frames {
+        t += 1.0 / 30
+        _ = gestures.update(follower.follow(Sighting(points: a.points, sure: plain, closer: b.points), at: t), at: t)
+        touched = touched || gestures.touch != .none
+    }
+    return touched
+}
+
+@Test func aPinchOnlyOneModelSeesDoesNotCount() {
+    let at = Point(0.5, 0.4), open = hand(at: at), shut = hand(at: at, index: 0.1)
+    #expect(touches(after: open, .init(repeating: (shut, shut), count: 10)))
+    #expect(!touches(after: open, .init(repeating: (shut, open), count: 10)))
+    #expect(!touches(after: open, .init(repeating: (open, shut), count: 10)))
+}
+
+@Test func aHandTurnedAcrossTheBodyDoesNotPinch() {
+    let at = Point(0.5, 0.4), open = hand(at: at)
+    func turned(_ h: Hand) -> Hand {
+        let a = 0.95 // radians
+        return Hand(points: h.points.map { p in
+            let d = p - h.anchor
+            return h.anchor + Point(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a))
+        })!
+    }
+    let shut = turned(hand(at: at, index: 0.1))
+    #expect(!touches(after: open, .init(repeating: (shut, shut), count: 10)))
+}
+
+@Test func aMisreadThumbDoesNotScroll() {
+    // Pinched and still, while the thumb's tip is seen to jump about.
+    var p = Player()
+    p.show(hand(at: Point(0.5, 0.4)), frames: 20)
+    p.show(hand(at: Point(0.5, 0.4), index: 0.1), frames: 5)
+    for i in 0..<10 {
+        var h = hand(at: Point(0.5, 0.4), index: 0.1)
+        h.points[4].y += i % 3 == 0 ? 0.25 * h.size : 0
+        p.show(h)
+    }
+    #expect(!p.has { if case .scroll = $0 { true } else { false } })
+}

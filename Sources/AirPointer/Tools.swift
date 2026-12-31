@@ -2,11 +2,10 @@ import AirPointerCore
 import HandTrials
 import AppKit
 import SwiftUI
-import Vision
+import HandSight
 
 enum Tools: String {
     case bench = "--bench" // times hand finding on a picture
-    case look = "--look" // says what is seen in each picture in a folder
     case replay = "--replay" // plays a recording of hand points through the gestures
     case targets = "--targets" // times the search for controls in the app with this name
     case trials = "--trials" // made-up shaky hands try every gesture; takes any path
@@ -15,7 +14,6 @@ enum Tools: String {
     @MainActor func run(_ path: String) {
         switch self {
         case .bench: bench(path)
-        case .look: look(path)
         case .replay: replay(path)
         case .targets: targets(path)
         case .trials: report()
@@ -27,10 +25,12 @@ enum Tools: String {
         guard let image = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return print("cannot read \(path)") }
         // The same size and kind of picture the camera gives.
         var made: CVPixelBuffer?
-        CVPixelBufferCreate(nil, 640, 480, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+        CVPixelBufferCreate(nil, 640, 480, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
         guard let picture = made else { return }
         let context = CIContext()
         let finder = HandFinder()
+        var follower = Follower()
+        print(finder.hasBoth ? "both models" : "Apple's model alone")
         var times: [Double] = [], seen = 0
         let fill = max(640 / Double(image.width), 480 / Double(image.height))
         let cpu = clock(), began = CACurrentMediaTime()
@@ -38,7 +38,7 @@ enum Tools: String {
             let shift = CGAffineTransform(translationX: 6 * sin(Double(i) / 9), y: 0).scaledBy(x: fill, y: fill)
             context.render(CIImage(cgImage: image).transformed(by: shift), to: picture)
             let t = CACurrentMediaTime()
-            if finder.find(VNImageRequestHandler(cvPixelBuffer: picture), ratio: 0.75, at: t).hand != nil { seen += 1 }
+            if follower.follow(finder.find(in: picture), at: t) != nil { seen += 1 }
             times.append((CACurrentMediaTime() - t) * 1000)
             Thread.sleep(until: Date(timeIntervalSinceNow: max(0, began + Double(i + 1) / 30 - CACurrentMediaTime())))
         }
@@ -61,21 +61,6 @@ enum Tools: String {
         }
     }
 
-    private func look(_ folder: String) {
-        let request = VNDetectHumanHandPoseRequest()
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder).sorted()) ?? [] where name.hasSuffix(".png") {
-            guard let image = NSImage(contentsOfFile: folder + "/" + name)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-            try? VNImageRequestHandler(cgImage: image).perform([request])
-            print(name, terminator: ":")
-            for seen in request.results ?? [] {
-                let (points, sure) = HandFinder.points(of: seen, ratio: Double(image.height) / Double(image.width))
-                guard let hand = Hand(points: points) else { continue }
-                print(String(format: "  [sure of %d, open %d, size %.2f, first %.2f, middle %.2f]", sure.count { $0 > 0.3 }, hand.openFingers, hand.size, apart(points[4], points[8]) / hand.size, apart(points[4], points[12]) / hand.size), terminator: "")
-            }
-            print()
-        }
-    }
-
     /// Plays a recording back through the gestures and says what each part led to.
     private func replay(_ path: String) {
         guard let data = FileManager.default.contents(atPath: path) else { return print("cannot read \(path)") }
@@ -85,7 +70,10 @@ enum Tools: String {
             var follower = Follower()
             for f in r.frames {
                 let j = stride(from: 0, to: f.joints.count, by: 3)
-                let hand = follower.follow(j.map { Point(f.joints[$0], f.joints[$0 + 1]) }, sure: j.map { f.joints[$0 + 2] }, at: f.t)
+                let closer = f.closer ?? []
+                let seen = Sighting(points: j.map { Point(f.joints[$0], f.joints[$0 + 1]) }, sure: j.map { f.joints[$0 + 2] },
+                                    closer: stride(from: 0, to: closer.count, by: 2).map { Point(closer[$0], closer[$0 + 1]) })
+                let hand = follower.follow(seen, at: f.t)
                 frames.append((f.t, "\(f.part) \(f.time + 1)", hand))
             }
         } else if let r = try? JSONDecoder().decode(Web.self, from: data) {

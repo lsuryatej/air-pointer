@@ -46,6 +46,21 @@ public struct Follower: Sendable {
 
     public init() {}
 
+    public mutating func follow(_ seen: Sighting, at t: Double) -> Hand? {
+        let recent = last.flatMap { t - (known.max() ?? -10) < 0.5 ? $0 : nil }
+        // Where the joints are by now, going by the knuckles of whichever model sees them.
+        let expected = recent.flatMap { recent -> [Point]? in
+            let base = seen.points.count == 21 ? seen.points : seen.closer
+            guard base.count == 21 else { return nil }
+            let shift = Self.steering.map { base[$0] - recent.points[$0] }.reduce(.zero, +) / 4
+            return recent.points.indices.map { recent.points[$0] + shift + drift[$0] }
+        }
+        let (points, sure) = seen.blended(expected: expected)
+        guard var hand = follow(points, sure: sure, at: t) else { return nil }
+        (hand.mostOpen, hand.clash) = (seen.mostOpen, seen.clash)
+        return hand
+    }
+
     /// sure: how sure the camera is of each joint, from 0 to 1.
     public mutating func follow(_ points: [Point], sure: [Double], at t: Double) -> Hand? {
         guard points.count == 21, sure.count == 21 else { return nil }

@@ -10,6 +10,8 @@ app="$work/Air Pointer.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$work/AppIcon.iconset"
 cp .build/release/AirPointer "$app/Contents/MacOS/"
 cp scripts/Info.plist "$app/Contents/"
+xcrun coremlcompiler compile Models/HandLandmarks.mlpackage "$app/Contents/Resources" >/dev/null
+cp Models/NOTICE.txt "$app/Contents/Resources/"
 .build/release/AirPointer --snapshots "$work"
 for size in 16 32 128 256 512; do
   sips -z $size $size "$work/icon.png" --out "$work/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null

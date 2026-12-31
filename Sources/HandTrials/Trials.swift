@@ -57,7 +57,7 @@ public struct Trial {
         let meet = Point(-0.52, -0.3)
         p[4] += (meet - Point(gap / 2, 0) - p[4]) * share
         p[8] += (meet + Point(gap / 2, 0) - p[8]) * share
-        for i in [4, 8] { p[i].y -= bent }
+        for i in [3, 4, 7, 8] { p[i].y -= bent } // the joints below the tips go along, as recorded
         for (tip, home) in [(8, Point(-0.2, 0.4)), (12, Point(0, 0.4)), (16, Point(0.18, 0.44)), (20, Point(0.3, 0.5)), (4, Point(-0.26, 0.3))] { p[tip] += (home - p[tip]) * fold }
         let middle = (p[5] + p[9] + p[13] + p[17]) / 4
         let place = Point(0.6, 0.4 + lowered) + (hand + tug) * Self.size

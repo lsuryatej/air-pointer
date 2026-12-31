@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         menu.addItem(.separator())
         add("Set Up and Practice…", "hand.raised", #selector(openSetup))
-        add("Record My Hand for a Minute…", "record.circle", #selector(record))
+        add("Record My Hand…", "record.circle", #selector(record))
         add("About Air Pointer", nil, #selector(about))
         menu.addItem(.separator())
         add("Quit Air Pointer", nil, #selector(quit), key: "q")
@@ -90,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func record() {
         guard Camera.isAllowed else { return openSetup() }
         let alert = NSAlert()
-        alert.messageText = "Record Your Hand for a Minute?"
+        alert.messageText = "Record Your Hand for 100 Seconds?"
         alert.informativeText = "Messages at the top of the screen ask for each gesture in turn, and nothing on your Mac moves. Only the positions of your finger joints are saved, on this Mac. No pictures are kept."
         alert.addButton(withTitle: "Record")
         alert.addButton(withTitle: "Cancel")

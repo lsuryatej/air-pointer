@@ -1,7 +1,7 @@
 import AirPointerCore
 import AppKit
 
-/// One minute of being asked for each gesture, to tune the app on a real hand.
+/// Under two minutes of being asked for each gesture, to tune the app on a real hand.
 /// Keeps where the joints were and how sure the camera was, never a picture.
 final class Recorder {
     struct Part: Codable { var id: String, say: String, symbol: String, seconds: Double, times: Int }
@@ -9,6 +9,8 @@ final class Recorder {
         var t: Double, part: String, time: Int
         /// x, y and sureness for each of the 21 joints, or nothing when no hand was found.
         var joints: [Double]
+        /// x and y of each joint as the second model saw them.
+        var closer: [Double]?
     }
     struct Recording: Codable {
         var parts: [Part]
@@ -24,6 +26,9 @@ final class Recorder {
         Part(id: "flick", say: "Flick: a quick pinch and move", symbol: "hand.draw", seconds: 2.5, times: 3),
         Part(id: "drag", say: "Pinch, wait a moment, then move", symbol: "hand.draw", seconds: 4, times: 3),
         Part(id: "menu", say: "Pinch, wait a moment, then let go", symbol: "contextualmenu.and.cursorarrow", seconds: 3, times: 2),
+        Part(id: "chest", say: "Hand in front of your chest: tap thumb and finger", symbol: "hand.tap", seconds: 2.5, times: 4),
+        Part(id: "chest-scroll", say: "In front of your chest: pinch and move up", symbol: "arrow.up", seconds: 3, times: 3),
+        Part(id: "chest-still", say: "In front of your chest: move an open hand about", symbol: "hand.raised", seconds: 6, times: 1),
         Part(id: "down", say: "Put your hand down, then hold it up", symbol: "hand.raised.slash", seconds: 4, times: 2),
         Part(id: "typing", say: "Type on the keyboard for a moment", symbol: "keyboard", seconds: 6, times: 1),
     ]
@@ -36,7 +41,7 @@ final class Recorder {
     private var began: Double?
     private var shown = ""
 
-    func see(_ points: [Point], _ sure: [Double], _ t: Double) {
+    func see(_ seen: Sighting, _ t: Double) {
         let began = began ?? t
         self.began = began
         var left = t - began
@@ -49,7 +54,8 @@ final class Recorder {
                     onPrompt?(part.times > 1 ? "\(part.say)  \(time + 1) of \(part.times)" : part.say, part.symbol)
                 }
                 func short(_ v: Double) -> Double { (v * 10000).rounded() / 10000 }
-                frames.append(Frame(t: short(t - began), part: part.id, time: time, joints: zip(points, sure).flatMap { [short($0.x), short($0.y), short($1)] }))
+                frames.append(Frame(t: short(t - began), part: part.id, time: time, joints: zip(seen.points, seen.sure).flatMap { [short($0.x), short($0.y), short($1)] },
+                                    closer: seen.closer.flatMap { [short($0.x), short($0.y)] }))
                 return
             }
             left -= whole

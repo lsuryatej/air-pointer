@@ -94,7 +94,7 @@ final class Controller: NSObject {
             self?.turnOff()
             self?.notice.say(saved ? "Done. Your recording is saved on this Mac." : "The recording could not be saved.", symbol: saved ? "checkmark.circle" : "exclamationmark.triangle", for: 5)
         }
-        camera.onJoints = { recorder.see($0, $1, $2) }
+        camera.onJoints = { recorder.see($0, $1) }
         perform(remote.cancel())
         try camera.start(everyFrame: true)
         isCameraOn = true

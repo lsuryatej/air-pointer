@@ -64,6 +64,8 @@ public struct Gestures: Sendable {
     static let smallest = 0.045 // frame widths; smaller hands belong to someone further away
     static let jump = 25.0 // hand sizes a second; faster than that is another hand
     static let bump = 0.1 // seconds after touching for which the pinch still tugs at the hand
+    static let hurry = 3.5 // hand sizes a second; nobody aims a pinch while going faster than that
+    static let closing = 0.4 // seconds fingers take to close at most
     static let slack = 0.2 // hand sizes a touching thumb may wander before it scrolls; recorded taps stay under 0.15
     public static let hold = 0.7 // seconds to pick something up; recorded clicks take up to 0.53
     static let doubleClick = 0.5 // seconds from letting go to the next pinch
@@ -90,6 +92,7 @@ public struct Gestures: Sendable {
     private var along: Point? // the one direction this scroll goes
     private var stopped = false // this pinch only stopped the page
     private var opening = 0, folded = 0
+    private var lastOpen = 0.0
     private var quietUntil = 0.0
     private var clicks = 0
     private var lastClick = (t: -10.0, place: Point.zero)
@@ -119,12 +122,12 @@ public struct Gestures: Sendable {
                 // Back from out of sight somewhere else, or another hand: carry on from there.
                 by = .zero
             } else {
-                thumb += (hand.points[4] - before.points[4]) / size
+                thumb += hand.thumbMoved(since: before) / size
             }
             knuckles += by
             pace += (apart(by, .zero) / max(dt, 0.01) - pace) * 0.5
         }
-        let gap = min(apart(hand.points[4], hand.points[8]), apart(hand.points[4], hand.points[12])) / ((size + hand.size) / 2)
+        let gap = hand.gap / ((size + hand.size) / 2)
         let on = Self.pinch
 
         if !isActive {
@@ -157,7 +160,9 @@ public struct Gestures: Sendable {
             steering.settle(knuckles, at: t)
             return []
         }
-        if gap < on, folded == 0 {
+        // Fingers that were not seen to close did not pinch at anything.
+        if gap > on * 1.4 { lastOpen = t }
+        if gap < on, hand.mostOpen < on * 1.4, folded == 0, hand.isMeant, pace < Self.hurry, t - lastOpen < Self.closing {
             touch = .touching
             (began, start, isSettled, least, opening, along, patience) = (t, thumb, false, gap, 0, nil, 0)
             (held, first) = (knuckles, thumb)

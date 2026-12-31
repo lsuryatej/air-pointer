@@ -42,6 +42,45 @@ closing hand.
 - Pushing past the edge of the screen shifts the hand's area along, so there is no edge of
   the picture and nothing to lift off.
 
+## A hand in front of the body
+
+Added 31 December 2026. In free space it worked. In front of the body, pages scrolled by
+themselves. Measured on 588 pictures from IPN HandS, whose joints were corrected by people:
+
+| Fingertips, in hand sizes | In free space | In front of the body |
+|---|---|---|
+| Usually off by | 0.085 | 0.135 |
+| Hands with a tip off by more than 0.3 | 16% | 36% |
+
+A scroll begins once the thumb moves 0.2, so a misread tip was enough. Showing Apple's model
+only the part around the hand did not help. A second model did, because the two are wrong in
+different ways:
+
+| Apart by | A fingertip is badly off |
+|---|---|
+| under 0.1 | 1% of the time |
+| 0.1 to 0.2 | 6% |
+| 0.2 to 0.35 | 15% |
+| more | 65% |
+
+What changed:
+
+- Each joint is a blend of both, leaning towards the one that goes on from where the joint
+  was. Where they clash, the joint is treated as hidden.
+- A pinch begins only if both models see one, the hand is upright with a last finger out, it
+  is not swinging, and the fingers were seen to close.
+- The thumb's tip and the joint below it move together. A tip that jumps alone is ignored.
+
+| | Before | Now |
+|---|---|---|
+| Fingertips in front of the body, off by | 0.100 | 0.076 |
+| Stray scrolling, 8 people signing for 40 s each | 10,114 points | 757 points |
+
+The second table's first row is from the same pictures made to shake a little, after joints
+that are not to be trusted were held back. Two warnings. The labels began as output of
+Google's model before people corrected them, which flatters it. And the rules for a pinch were
+chosen with these videos and one person's recording in view, so new footage may do worse.
+
 ## Sources
 
 - Wolf and others, CHI 2020: pressing a button caused 30% of pointing errors in the air.
@@ -50,3 +89,6 @@ closing hand.
   finger. A resting elbow was neither faster nor slower, so it can be chosen for comfort.
 - Casiez and others, CHI 2012: the One Euro filter.
 - Apple, Vision Pro: pinch to tap, pinch and move to scroll, hands resting low.
+- Benitez-Garcia and others, IPN HandS, Applied Sciences 2025 (CC BY 4.0), by way of
+  yangzijing/ipn-hands-2d-browser-samples: the pictures and joints measured above.
+- Wikimedia Commons: eight public domain or CC0 videos in American and Ghanaian Sign Language.

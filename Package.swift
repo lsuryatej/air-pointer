@@ -7,8 +7,10 @@ let package = Package(
     targets: [
         .target(name: "RemoteLink"),
         .target(name: "AirPointerCore", dependencies: ["RemoteLink"]),
+        .target(name: "HandSight", dependencies: ["AirPointerCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Sightings", dependencies: ["AirPointerCore", "HandSight"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "HandTrials", dependencies: ["AirPointerCore"]),
-        .executableTarget(name: "AirPointer", dependencies: ["AirPointerCore", "HandTrials", "RemoteLink"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "AirPointer", dependencies: ["AirPointerCore", "HandSight", "HandTrials", "RemoteLink"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "AirPointerCoreTests", dependencies: ["AirPointerCore", "HandTrials", "RemoteLink"]),
     ]
 )

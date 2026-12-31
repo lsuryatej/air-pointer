@@ -18,8 +18,8 @@ need a steady hand. Your elbow can stay on the desk.
 
 Control-Option-P turns it on and off from any app. The camera is off until then. It
 also goes off after a minute without a hand, and when the Mac sleeps or locks. Pictures
-are looked at on this Mac by Apple's own hand model, and are never saved or sent. From
-other apps it reads only where controls are and what kind they are.
+are looked at on this Mac by two hand models, and are never saved or sent. From other
+apps it reads only where controls are and what kind they are.
 
 An Apple Watch can stand in for the camera: see [the watch remote](docs/watch.md). It is
 new, and has not been tried on a real watch yet.
@@ -43,6 +43,12 @@ reasoning and the research behind it.
 
 These numbers compare the two versions. They do not promise what your hand will do.
 
+Then it scrolled by itself whenever the hand was in front of the body. There, Apple's hand
+model misplaces a fingertip badly twice as often. So a second model, Google's, now looks at
+the same hand, and a pinch counts only when both see it and the hand is held as if it
+means it. On public videos of eight people signing, where nobody asks for anything, stray
+scrolling fell from 10,114 points to 757. The second look adds under a millisecond.
+
 ## Build
 
 Needs macOS 15 and Xcode 26 or later.
@@ -64,12 +70,14 @@ versions it is a switch under Accessibility.
 
 - `Sources/AirPointerCore`: gestures, steering, scrolling, snapping. No macOS parts, so
   all of it is tested with `swift test`.
+- `Sources/HandSight`: the two hand models. Google's is in `Models`, under Apache 2.0.
+- `Sources/Sightings`: runs both models over raw video, to test on footage.
 - `Sources/HandTrials`: the made-up hands, which `swift test` also uses.
 - `Sources/AirPointer`: camera, pointer, overlay, menu and setup window.
 - `Sources/RemoteLink`: pairing and messages, shared by the Mac and the watch.
 - `Watch`: the watch app.
 
-Record My Hand for a Minute, in the menu, asks for each gesture in turn and saves where
+Record My Hand, in the menu, asks for each gesture in turn and saves where
 the finger joints were, on this Mac only. These tools never open the camera or move the
 pointer. Run them with `.build/release/AirPointer <tool> <path>`:
 
@@ -78,6 +86,5 @@ pointer. Run them with `.build/release/AirPointer <tool> <path>`:
 | `--replay` | Plays a recording through the gestures and says what each part led to |
 | `--trials` | Has made-up hands try every gesture and says what goes wrong (takes any path) |
 | `--bench` | Times hand finding on a picture |
-| `--look` | Says what is seen in each picture in a folder |
 | `--targets` | Times the search for controls in a running app, by name |
 | `--snapshots` | Draws the setup window and icon into a folder |

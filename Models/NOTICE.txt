@@ -1,0 +1,7 @@
+HandLandmarks is the hand landmark model from Google's MediaPipe, licensed under the
+Apache License 2.0: https://github.com/google/mediapipe/blob/master/LICENSE
+
+It was converted to PyTorch by Zak Murez (https://github.com/zmurez/MediaPipePyTorch),
+to ONNX by Qualcomm AI Hub (https://huggingface.co/qualcomm/MediaPipe-Hand-Detection) and
+to Core ML by Hugging Mac (https://huggingface.co/hugging-mac/mediapipe-hand-coreml).
+The model is unchanged since then; only the package was renamed.
